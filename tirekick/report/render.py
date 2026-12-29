@@ -1,4 +1,4 @@
-"""Render the HTML report for /r/{deal_id}. Owner: A."""
+"""Render the HTML report for /r/{deal_id}/{token}. Owner: A."""
 
 from __future__ import annotations
 
@@ -37,6 +37,10 @@ def proof_video_path(deal: Deal) -> Path | None:
     return None
 
 
+def report_path(deal: Deal) -> str:
+    return f"/r/{deal.deal_id}/{deal.report_token}"
+
+
 def render_report(deal: Deal) -> str:
     report = deal.report
     evidence = sorted(report.evidence, key=lambda e: _ORDER[e.severity]) if report else []
@@ -44,7 +48,7 @@ def render_report(deal: Deal) -> str:
     agreed = deal.negotiation.last_offer if deal.status == DealStatus.AGREED and deal.negotiation else None
     return _env.get_template("report.html").render(
         deal=deal, report=report, evidence=evidence, money=money, mmss=mmss, counts=counts, agreed=agreed,
-        video_url=f"/r/{deal.deal_id}/video" if proof_video_path(deal) else None,
-        frame_url=lambda e: f"/r/{deal.deal_id}/frames/{Path(e.highlight_path or e.frame_path).name}"
+        video_url=f"{report_path(deal)}/video" if proof_video_path(deal) else None,
+        frame_url=lambda e: f"{report_path(deal)}/frames/{Path(e.highlight_path or e.frame_path).name}"
         if (e.highlight_path or e.frame_path) else None,
     )

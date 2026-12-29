@@ -140,3 +140,65 @@ def test_join_code_only_works_once_listing_is_ready():
     say(SELLER, code)
     deal = store.get_deal(code)
     assert deal.seller_wa_id is None and deal.status == DealStatus.NEW
+
+
+def _seller_joined():
+    say(BUYER, LISTING)
+    code = deal_code()
+    say(SELLER, code)
+    return code
+
+
+def _unclear_dashboard(monkeypatch):
+    """The honest fake take, except nobody could see the check-engine light at key-on."""
+    from tirekick import verify
+
+    real = verify.analyze_proof_take
+
+    def blurry(*args, **kw):
+        a = real(*args, **kw)
+        for light in a.lights:
+            if light.light.value == "check_engine":
+                light.lit_at_key_on = None
+        return a
+    monkeypatch.setattr(verify, "analyze_proof_take", blurry)
+    return lambda: monkeypatch.setattr(verify, "analyze_proof_take", real)
+
+
+def test_unclear_video_is_refilmed_before_negotiating(monkeypatch):
+    code = _seller_joined()
+    clear = _unclear_dashboard(monkeypatch)
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.status == DealStatus.CHALLENGE_SENT and deal.pending_draft is None
+    ask = to(SELLER)[-1]["text"]["body"]
+    assert "dashboard close up" in ask and deal.challenge.code in ask
+    clear()
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    assert store.get_deal(code).status == DealStatus.NEGOTIATING
+
+
+def test_refilm_requests_stop_after_two(monkeypatch):
+    code = _seller_joined()
+    _unclear_dashboard(monkeypatch)
+    for _ in range(3):
+        say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.refilms_requested == 2 and deal.status == DealStatus.NEGOTIATING
+    assert any("couldn't confirm the check-engine" in e.summary for e in deal.report.evidence)
+
+
+def test_expired_code_gets_a_new_challenge_instead_of_a_verification():
+    from datetime import timedelta
+
+    code = _seller_joined()
+    deal = store.get_deal(code)
+    old = deal.challenge.challenge_id
+    deal.challenge.expires_at -= timedelta(hours=25)
+    store.save_deal(deal)
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.status == DealStatus.CHALLENGE_SENT and deal.report is None
+    assert deal.challenge.challenge_id != old and deal.challenge.code in to(SELLER)[-1]["text"]["body"]
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    assert store.get_deal(code).status == DealStatus.NEGOTIATING

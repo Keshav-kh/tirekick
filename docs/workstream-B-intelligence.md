@@ -115,12 +115,13 @@ User prompt (fill in the template):
 
 ```
 This is a seller's proof video for a used {year} {make} {model}. The seller was asked to,
-in ONE continuous take: (1) hold a paper with code "{code}" next to the windshield VIN plate,
+in ONE continuous take: (1) hold a paper with a 6-character code next to the windshield VIN plate,
 (2) show the driver door-jamb VIN sticker, (3) turn the key to ON without starting and hold on
 the dashboard 5 s, (4) show odometer and temperature gauge, (5) start the engine and hold 5 s.
 
 Report, as JSON matching the schema:
-- code_read: the exact characters on the paper, or null. code_timestamp_s.
+- code_read: the exact characters written on the paper, or null if no paper or not every character
+  is readable. code_timestamp_s.
 - continuous_take: true if there are no cuts/jumps; cut_timestamps_s for any discontinuity
   (sudden scene change, lighting jump, frame skip).
 - screen_replay_suspected: true if this looks like a video of a screen (bezels, moiré, glare).
@@ -138,9 +139,11 @@ Report, as JSON matching the schema:
 
 **3-run merge** (`runs=3`, temperature 0.3):
 - Per light, take the majority of `lit_at_key_on` and `on_after_start`, ignoring nulls. A tie gives `None`.
+- `lit_at_key_on` is then replaced by the zoomed reading (`verify/dash_zoom.py`): SAM 3.1 finds the dashboard in 3 stills, and Muse Spark reads each crop. Dark needs every still to agree; no usable zoom means `None`.
 - `agreement` = fraction of (light × field) pairs where all 3 runs agreed.
-- For VINs and the code, prefer the reading that **passes the check digit** (for the code: matches exactly). Otherwise take the most common string.
-- `continuous_take` = **all** runs say true (being conservative here is good).
+- For VINs, prefer the reading that **passes the check digit**. Otherwise take the most common string.
+- The code has to be read by **most** runs. The prompt never contains the expected code, so the model can't echo it back.
+- `continuous_take` is false when at least half the runs see a cut, or when one run and ffmpeg's scene detection both do. A single weak signal sets `cut_suspected` (yellow, ask for a refilm).
 - Keep all raw outputs in `raw_outputs`.
 
 ## 4. `build_report`: rules C1–C13 in code

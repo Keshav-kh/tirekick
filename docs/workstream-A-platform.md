@@ -18,7 +18,7 @@ Your job is to make the chat feel effortless and never break on camera.
 | A4 | Store (JSON file per deal) | Deals survive a server restart |
 | A5 | Orchestrator state machine (§4) | The full happy path and the RED path both work with fakes |
 | A6 | Buyer approvals (1 send / 2 edit / 3 stop) | No seller message ever goes out unapproved |
-| A7 | Report page `/r/{deal_id}` (§6) | Looks good in a screen recording on desktop and phone |
+| A7 | Report page `/r/{deal_id}/{token}` (§6) | Looks good in a screen recording on desktop and phone |
 | A8 | Stable deployment | A public HTTPS URL that doesn't change between restarts |
 | A9 | Copy polish | Every bot message reads well out loud (it'll be in the video) |
 
@@ -100,23 +100,23 @@ def download_media(media_id: str) -> tuple[str, str]        # (local_path, mime_
   > 🟡 Recall: airbag inflator (check it's repaired)
   > 🟢 All 7 warning lights came on at key-on
   > 🟢 Odometer 84,120 mi matches the listing
-  > Full report: https://…/r/DEAL-4821
+  > Full report: https://…/r/DEAL-4821/<token>
 - Buyer summary, RED:
   > 🛑 **Don't buy this one.**
   > 🔴 No code in the video. It may not be this car.
   > 🔴 VIN on the dash ≠ VIN in the listing
   > 🔴 Asked for a $500 deposit before a viewing
-  > Report: https://…/r/DEAL-4822
+  > Report: https://…/r/DEAL-4822/<token>
 - Draft-approval message:
   > **Draft to seller:**
   > "Thanks for the video! Given the open airbag recall (EV-03) and similar Civics at $8,300–8,900, would you take $8,100?"
   > [✅ Send] [✏️ Edit] [🛑 Stop]
 
-## 6. Report page `/r/{deal_id}` (Jinja2, a single file, no build step)
+## 6. Report page `/r/{deal_id}/{token}` (Jinja2, a single file, no build step)
 
 Use `tirekick/report/templates/report.html`, which has a starter you can restyle. The sections are listed in [SPEC §8](SPEC.md#8-the-report):
 1. **Hero:** the decoded car name, the verdict badge (red/yellow/green), asking price vs fair range.
-2. **Evidence cards:** sorted red → yellow → green. Each shows the frame image (`/r/{id}/frames/EV-xx.jpg`), the summary, the detail, the source chip, and the clip time ("at 0:07").
+2. **Evidence cards:** sorted red → yellow → green. Each shows the frame image (`/r/{id}/{token}/frames/EV-xx.jpg`), the summary, the detail, the source chip, and the clip time ("at 0:07").
 3. **Recalls table,** with the honesty note.
 4. **Negotiation transcript** (chat bubbles).
 5. **Inspection questions.**

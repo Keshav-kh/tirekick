@@ -8,6 +8,7 @@ default is safe; renaming or removing one breaks the other branches.
 
 from __future__ import annotations
 
+import secrets
 from datetime import datetime, timezone
 from enum import Enum
 from typing import Literal
@@ -157,6 +158,7 @@ class ProofTakeAnalysis(BaseModel):
     code_matches: bool = False
     code_timestamp_s: float | None = None
     continuous_take: bool = False
+    cut_suspected: bool = False      # weak sign of a cut (one run or ffmpeg alone): refilm, don't reject
     cut_timestamps_s: list[float] = Field(default_factory=list)
     screen_replay_suspected: bool = False
     windshield_vin_read: str | None = None
@@ -227,6 +229,7 @@ class Evidence(BaseModel):
     clip_end_s: float | None = None
     frame_path: str | None = None    # still frame for the report card
     highlight_path: str | None = None  # SAM 3.1 overlay (optional)
+    refilm: str | None = None        # what the seller should show again, if a clearer video could settle this
     price_impact: int = Field(default=0, ge=0)  # suggested deduction, same currency as listing
 
 
@@ -254,6 +257,13 @@ class VerificationReport(BaseModel):
         if Severity.YELLOW in severities:
             return Severity.YELLOW
         return Severity.GREEN
+
+    def refilm_requests(self) -> list[str]:
+        """What to ask the seller to film again. Empty when a new video couldn't change the outcome:
+        nothing was unclear, or there's a red flag that isn't about video quality."""
+        if any(e.severity == Severity.RED and not e.refilm for e in self.evidence):
+            return []
+        return list(dict.fromkeys(e.refilm for e in self.evidence if e.refilm))
 
     def evidence_by_id(self) -> dict[str, Evidence]:
         return {e.id: e for e in self.evidence}
@@ -307,6 +317,8 @@ class NegotiationState(BaseModel):
 
 class Deal(BaseModel):
     deal_id: str                     # "DEAL-4821"; also the seller's join code
+    # The seller knows deal_id, so the buyer's report link needs a secret the seller never sees.
+    report_token: str = Field(default_factory=lambda: secrets.token_urlsafe(16))
     buyer_wa_id: str                 # WhatsApp id (phone number, digits only)
     seller_wa_id: str | None = None
     status: DealStatus = DealStatus.NEW
@@ -314,6 +326,7 @@ class Deal(BaseModel):
     buyer_ceiling: int | None = None
     challenge: ProofChallenge | None = None
     report: VerificationReport | None = None
+    refilms_requested: int = 0
     negotiation: NegotiationState | None = None
     pending_draft: Offer | None = None  # waiting for buyer's 1/2/3
     awaiting_edit: bool = False         # buyer pressed 2/Edit; their next text is the instruction

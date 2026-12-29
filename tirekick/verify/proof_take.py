@@ -24,6 +24,7 @@ from tirekick.config import env
 from tirekick.models import LightName, LightObservation, Listing, ProofChallenge, ProofTakeAnalysis
 from tirekick.verify import muse, prompts
 from tirekick.verify.challenge import car_label
+from tirekick.verify.dash_zoom import confirm_lights
 from tirekick.verify.muse import image_part, muse_json, text_part
 from tirekick.verify.vin import normalize_vin, validate_vin
 
@@ -99,9 +100,10 @@ def probe_duration(video_path: str) -> float | None:
         return None
 
 
-def scene_cuts(video_path: str, threshold: float = 0.5) -> list[float]:
-    """Timestamps where ffmpeg's scene score exceeds `threshold` (hard cuts score ~0.6-1.0).
-    Logged for the eval only; the C2 decision still comes from the model's report."""
+def scene_cuts(video_path: str, threshold: float = 0.3) -> list[float]:
+    """Timestamps where ffmpeg's scene score exceeds `threshold`. On our stitched clips 0.3 finds every
+    cut and nothing in the single-take pieces; 0.5 missed most of them. A fast pan could also score
+    this high, so on its own this only makes a cut "suspected" (see merge_observations)."""
     if not shutil.which("ffmpeg"):
         return []
     try:
@@ -159,13 +161,13 @@ def prepare_native_video(video_path: str, work_dir: Path, duration_s: float | No
 # --------------------------------------------------------------------------- one model run
 
 
-def _prompt(challenge: ProofChallenge, listing: Listing, frames_note: str) -> str:
-    return prompts.PROOF_TAKE_USER.format(car=car_label(listing), code=challenge.code, frames_note=frames_note)
+def _prompt(listing: Listing, frames_note: str) -> str:
+    # The expected code stays out of the prompt: a model that knows the answer can "read" it anywhere.
+    return prompts.PROOF_TAKE_USER.format(car=car_label(listing), frames_note=frames_note)
 
 
-def _run_frames(frames: list[tuple[float, Path]], fps: float, challenge: ProofChallenge, listing: Listing,
-                temperature: float) -> TakeObservation:
-    parts: list[dict] = [text_part(_prompt(challenge, listing, prompts.FRAMES_NOTE.format(fps=fps)))]
+def _run_frames(frames: list[tuple[float, Path]], fps: float, listing: Listing, temperature: float) -> TakeObservation:
+    parts: list[dict] = [text_part(_prompt(listing, prompts.FRAMES_NOTE.format(fps=fps)))]
     for t, path in frames:
         parts.append(text_part(f"t={t}s"))
         parts.append(image_part(path))
@@ -173,10 +175,10 @@ def _run_frames(frames: list[tuple[float, Path]], fps: float, challenge: ProofCh
     return muse_json(messages, TakeObservation, temperature=temperature, tag="proof_take_frames")
 
 
-def _run_native(video: str, challenge: ProofChallenge, listing: Listing, temperature: float) -> TakeObservation:
+def _run_native(video: str, listing: Listing, temperature: float) -> TakeObservation:
     """Whole clip in one call. Tries the Responses `input_video` block, then the Chat
     Completions `video_url` part; a route that fails once is skipped for the rest of the process."""
-    text = _prompt(challenge, listing, prompts.NATIVE_NOTE)
+    text = _prompt(listing, prompts.NATIVE_NOTE)
     errors: list[str] = []
     if "responses" not in _native_broken:
         try:
@@ -221,7 +223,7 @@ def _median(values: list[float | int | None]):
 
 
 def _norm_code(code: str | None) -> str | None:
-    return code.strip().upper().replace(" ", "") if code else None
+    return re.sub(r"[^A-Z0-9]", "", code.upper()) or None if code else None
 
 
 def _best_vin(reads: list[str | None]) -> str | None:
@@ -230,9 +232,25 @@ def _best_vin(reads: list[str | None]) -> str | None:
     return _majority(valid) or (valid[0] if valid else None) or _majority(cands) or (cands[0] if cands else None)
 
 
-def merge_observations(obs: list[TakeObservation], video_path: str, challenge: ProofChallenge) -> ProofTakeAnalysis:
+def _merge_cuts(obs: list[TakeObservation], probe_cuts: list[float]) -> tuple[bool, bool, list[float]]:
+    """(continuous_take, cut_suspected, timestamps). A cut is certain when at least half the runs see one,
+    or when one run and ffmpeg both do; a single unconfirmed signal is only a suspicion."""
+    votes = sum(not o.continuous_take for o in obs)
+    certain = votes * 2 >= len(obs) or bool(votes and probe_cuts)
+    times = list(probe_cuts)  # frame-accurate, so they win over the model's estimate of the same cut
+    for t in sorted({t for o in obs for t in o.cut_timestamps_s}):
+        if all(abs(t - seen) > 0.5 for seen in times):
+            times.append(t)
+    return not certain, not certain and bool(votes or probe_cuts), sorted(times)
+
+
+def merge_observations(obs: list[TakeObservation], video_path: str, challenge: ProofChallenge,
+                       probe_cuts: list[float] | None = None, runs: int = 0) -> ProofTakeAnalysis:
     codes = [_norm_code(o.code_read) for o in obs]
-    code_read = challenge.code if challenge.code in codes else _majority(codes)
+    # Most runs must read the code; one run out of three could be a lucky guess. Failed runs count as misses.
+    code_read = challenge.code if codes.count(challenge.code) * 2 > max(runs, len(obs)) else _majority(
+        [c for c in codes if c != challenge.code])
+    continuous_take, cut_suspected, cut_times = _merge_cuts(obs, probe_cuts or [])
 
     lights: list[LightObservation] = []
     agree_pairs = total_pairs = 0
@@ -265,8 +283,9 @@ def merge_observations(obs: list[TakeObservation], video_path: str, challenge: P
         code_read=code_read,
         code_matches=code_read == challenge.code,
         code_timestamp_s=_median([o.code_timestamp_s for o in obs]),
-        continuous_take=all(o.continuous_take for o in obs),
-        cut_timestamps_s=sorted({t for o in obs for t in o.cut_timestamps_s}),
+        continuous_take=continuous_take,
+        cut_suspected=cut_suspected,
+        cut_timestamps_s=cut_times,
         screen_replay_suspected=bool(_majority([o.screen_replay_suspected for o in obs])),
         windshield_vin_read=_best_vin([o.windshield_vin_read for o in obs]),
         windshield_vin_timestamp_s=_median([o.windshield_vin_timestamp_s for o in obs]),
@@ -345,11 +364,11 @@ def _analyze(video_path: str, challenge: ProofChallenge, listing: Listing, runs:
         def one_run(_: int) -> tuple[TakeObservation | None, str]:
             if native_video is not None:
                 try:
-                    return _run_native(native_video, challenge, listing, temperature), "native"
+                    return _run_native(native_video, listing, temperature), "native"
                 except Exception as e:  # noqa: BLE001 - fall back to frames automatically
                     errors.append(f"native: {e}")
             try:
-                return _run_frames(get_frames(), fps, challenge, listing, temperature), "frames"
+                return _run_frames(get_frames(), fps, listing, temperature), "frames"
             except Exception as e:  # noqa: BLE001
                 errors.append(f"frames: {e}")
                 return None, "failed"
@@ -363,14 +382,17 @@ def _analyze(video_path: str, challenge: ProofChallenge, listing: Listing, runs:
             results = list(pool.map(one_run, range(runs)))
 
     observations = [o for o, _ in results if o is not None]
+    probe_cuts = scene_cuts(video_path)
     muse.log_run("proof_take_summary", {
         "video": video_path, "duration_s": duration, "mode_requested": mode,
         "modes_used": [m for _, m in results], "fps": fps if frames is not None else None,
-        "ffmpeg_scene_cuts_s": scene_cuts(video_path), "errors": errors,
+        "ffmpeg_scene_cuts_s": probe_cuts, "errors": errors,
     })
     if not observations:
         return _empty(video_path, duration, "; ".join(errors) or "no runs succeeded")
-    analysis = merge_observations(observations, video_path, challenge)
+    analysis = merge_observations(observations, video_path, challenge, probe_cuts, runs)
     if duration is not None:
         analysis.duration_s = duration  # ffprobe is a fact; the model's estimate is not
+    with tempfile.TemporaryDirectory(prefix="tk_dash_") as tmp:
+        analysis.lights = confirm_lights(video_path, analysis, Path(tmp))
     return analysis

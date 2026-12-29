@@ -65,7 +65,7 @@ class Box:
 
 
 def sam_model() -> str:
-    return env("SAM_MODEL", "sam-3.1")
+    return env("SAM_MODEL") or "sam-3.1"  # .env.example used to ship it blank
 
 
 def concept_for(e: Evidence) -> str | None:

@@ -272,3 +272,28 @@ def test_evidence_frames_written_for_timestamped_items(tmp_path):
     code_item = only(r, T.CODE_MISSING)
     assert code_item.frame_path and Path(code_item.frame_path).stat().st_size > 0
     assert Path(code_item.frame_path).name == f"{code_item.id}.jpg"
+
+
+# --------------------------------------------------------------------------- refilm requests
+
+
+def test_unclear_video_can_be_refilmed_but_a_clean_one_is_not():
+    assert report(clean()).refilm_requests() == []
+    assert len(report(clean(code_matches=False)).refilm_requests()) == 1
+    r = report(clean(cut_suspected=True, cut_timestamps_s=[5.0]))
+    assert only(r, T.TAKE_HAS_CUTS).severity == S.YELLOW and len(r.refilm_requests()) == 1
+
+
+def test_misread_vin_can_be_refilmed_but_two_valid_vins_cannot():
+    misread = report(clean(windshield_vin_read="1HGCM82643A004352"))
+    assert misread.verdict == S.RED and misread.refilm_requests()
+    wrong_year = decode(year=2013, check_digit_valid=False)
+    assert report(clean(windshield_vin_read="1HGCM82643A004352"), wrong_year).refilm_requests()
+    assert not report(clean(), decode(year=2013)).refilm_requests()
+    other_car = report(clean(door_vin_read="1M8GDM9AXKP042788"))
+    assert other_car.verdict == S.RED and not other_car.refilm_requests()
+
+
+def test_a_real_red_flag_rules_out_a_refilm():
+    r = report(clean(code_matches=False, screen_replay_suspected=True))
+    assert r.refilm_requests() == []

@@ -8,6 +8,9 @@ strip below it, drifting slightly like a handheld phone. Scene 2 (6-10 s): one H
 unrelated dark scene with a moving test pattern. With --no-cut the card scene runs the whole time
 (a control clip that should come back continuous_take=true).
 
+Needs an ffmpeg with the drawtext filter for the text. Homebrew's build no longer has it: the clip is then
+made without text, which is enough for the unit tests but not for a live model.
+
 Expected reads: code_read == K7Q2XM, windshield_vin_read == 1HGCM82633A004352 (valid check
 digit), continuous_take == false with a cut near 6 s. Videos never go in git (data/ is ignored).
 """
@@ -35,13 +38,18 @@ def find_font(explicit: str | None) -> str | None:
     return next((f for f in FONT_CANDIDATES if Path(f).exists()), None)
 
 
+def has_drawtext() -> bool:
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-filters"], capture_output=True, text=True, check=False)
+    return " drawtext " in out.stdout
+
+
 def _esc(path: str) -> str:
     # drawtext option values: escape the characters ffmpeg's filter parser treats specially
     return path.replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
 
 
 def build_command(out: str, code: str, vin: str, font: str | None, cut_at: float, total: float,
-                  cut: bool) -> list[str]:
+                  cut: bool, text: bool = True) -> list[str]:
     fontopt = f"fontfile='{_esc(font)}':" if font else ""
     w, h = 1280, 720
     # Handheld drift: offset text by a few pixels with a slow sine.
@@ -53,14 +61,16 @@ def build_command(out: str, code: str, vin: str, font: str | None, cut_at: float
         f"drawbox=x=90+{dx}:y=470+{dy}:w=1100:h=150:color=0x2b2b2b@1:t=fill,"
         f"drawtext={fontopt}text='VIN {vin}':fontsize=64:fontcolor=white:x=(w-text_w)/2+{dx}:y=515+{dy}"
     )
+    title = f"drawtext={fontopt}text='DASHBOARD':fontsize=90:fontcolor=white:x=(w-text_w)/2:y=60,"
+    if not text:
+        card, title = ",".join(f for f in card.split(",") if not f.startswith("drawtext")), ""
     scene1_len = cut_at if cut else total
     inputs = ["-f", "lavfi", "-i", f"color=c=0x6b7b8c:s={w}x{h}:r=30:d={scene1_len}"]
     if cut:
         inputs += ["-f", "lavfi", "-i", f"testsrc2=s={w}x{h}:r=30:d={total - cut_at}"]
         graph = (
             f"[0:v]{card},format=yuv420p[a];"
-            f"[1:v]eq=brightness=-0.35:saturation=0.4,"
-            f"drawtext={fontopt}text='DASHBOARD':fontsize=90:fontcolor=white:x=(w-text_w)/2:y=60,"
+            f"[1:v]eq=brightness=-0.35:saturation=0.4,{title}"
             f"format=yuv420p[b];[a][b]concat=n=2:v=1:a=0[v]"
         )
     else:
@@ -87,9 +97,12 @@ def main() -> None:
     font = find_font(args.font)
     if font is None:
         print("warning: no font found; ffmpeg will try its default (pass --font if drawtext fails)")
+    text = has_drawtext()
+    if not text:
+        print("warning: this ffmpeg has no drawtext filter; the clip will have no code or VIN on it")
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     cmd = build_command(args.out, args.code.upper(), args.vin.upper(), font, args.cut_at, args.duration,
-                        cut=not args.no_cut)
+                        cut=not args.no_cut, text=text)
     result = subprocess.run(cmd, check=False)
     if result.returncode != 0:
         sys.exit(f"ffmpeg failed (exit {result.returncode})")

@@ -89,7 +89,8 @@ def test_frames_mode_end_to_end_with_mocked_model(clip, monkeypatch):
     images = [p for p in parts if p["type"] == "image_url"]
     assert len(images) == len(stamps) == 20 and stamps[:3] == ["t=0.0s", "t=0.5s", "t=1.0s"]
     assert images[0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
-    assert seen[0][0]["role"] == "system" and "K7Q2XM" in parts[0]["text"]
+    assert seen[0][0]["role"] == "system"
+    assert "K7Q2XM" not in str([p for m in seen for p in m if p["role"] == "system"] + parts[:1])  # the model must read it
 
 
 @needs_ffmpeg
