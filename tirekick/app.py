@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import secrets
 import uuid
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -16,6 +17,7 @@ from pydantic import BaseModel
 
 from tirekick import orchestrator, store
 from tirekick.config import data_path, dev_mode, env
+from tirekick.models import Deal
 from tirekick.report.render import proof_video_path, render_report
 from tirekick.whatsapp.webhook import IncomingMessage, parse_incoming, verify_signature
 
@@ -51,17 +53,23 @@ async def webhook_receive(request: Request, background: BackgroundTasks) -> dict
     return {"ok": True}
 
 
-@app.get("/r/{deal_id}", response_class=HTMLResponse)
-def report_page(deal_id: str) -> str:
-    deal = store.get_deal(deal_id)
-    if deal is None:
-        raise HTTPException(status_code=404, detail="no such deal")
-    return render_report(deal)
+def _deal_for_report(deal_id: str, token: str) -> Deal:
+    """The seller knows the deal id (it's their join code), so only the token opens the report."""
+    deal = store.get_deal(deal_id) if re.fullmatch(r"DEAL-\d{4}", deal_id) else None
+    if deal is None or not secrets.compare_digest(token.encode(), deal.report_token.encode()):
+        raise HTTPException(status_code=404, detail="no such report")
+    return deal
 
 
-@app.get("/r/{deal_id}/frames/{name}")
-def report_frame(deal_id: str, name: str):
-    if not FRAME_NAME.match(name) or not re.match(r"^DEAL-\d{4}$", deal_id):
+@app.get("/r/{deal_id}/{token}", response_class=HTMLResponse)
+def report_page(deal_id: str, token: str) -> str:
+    return render_report(_deal_for_report(deal_id, token))
+
+
+@app.get("/r/{deal_id}/{token}/frames/{name}")
+def report_frame(deal_id: str, token: str, name: str):
+    _deal_for_report(deal_id, token)
+    if not FRAME_NAME.match(name):
         raise HTTPException(status_code=404)
     path = data_path("frames", deal_id, name)
     if not path.exists():
@@ -69,10 +77,9 @@ def report_frame(deal_id: str, name: str):
     return FileResponse(path)
 
 
-@app.get("/r/{deal_id}/video")
-def report_video(deal_id: str):
-    deal = store.get_deal(deal_id) if re.match(r"^DEAL-\d{4}$", deal_id) else None
-    path = proof_video_path(deal) if deal else None
+@app.get("/r/{deal_id}/{token}/video")
+def report_video(deal_id: str, token: str):
+    path = proof_video_path(_deal_for_report(deal_id, token))
     if path is None:
         raise HTTPException(status_code=404)
     return FileResponse(path)  # supports Range, so the page can seek to each evidence clip

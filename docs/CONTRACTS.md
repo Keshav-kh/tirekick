@@ -135,8 +135,9 @@ def check_offer(offer: Offer, state: NegotiationState, report: VerificationRepor
 | `GET /health` | Liveness | Returns `{"ok": true}` |
 | `GET /webhook` | WhatsApp verification handshake | Echoes `hub.challenge` if `hub.verify_token` matches |
 | `POST /webhook` | Incoming WhatsApp messages | Checks the `X-Hub-Signature-256` HMAC, then hands off to the orchestrator. Returns 200 fast and does the work in the background. |
-| `GET /r/{deal_id}` | The HTML report page | Public link in the demo; unguessable IDs in production |
-| `GET /r/{deal_id}/frames/{name}` | Evidence frame images | Served from `data/frames/{deal_id}/` |
+| `GET /r/{deal_id}/{token}` | The HTML report page | The token is only ever sent to the buyer. The seller knows the deal id (it's their join code), and it must not open the report. |
+| `GET /r/{deal_id}/{token}/video` | The proof video | Only files under `data/` |
+| `GET /r/{deal_id}/{token}/frames/{name}` | Evidence frame images | Served from `data/frames/{deal_id}/` |
 | `POST /dev/simulate` | **Dev only** (`TIREKICK_DEV=1`): fake an incoming message | Body `{"from": "15551230001", "text": "...", "media_path": "samples/x.mp4"}`. Lets B and C test the full flow without phones. |
 
 ### 3.4 Fake mode (so A isn't blocked on B)

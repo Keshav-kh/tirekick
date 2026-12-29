@@ -29,8 +29,8 @@ curl -s $S -H 'content-type: application/json' -d "{\"from\":\"$BUYER\",\"text\"
 curl -s $S -H 'content-type: application/json' -d "{\"from\":\"$SELLER\",\"text\":\"I can do 4600\"}"
 curl -s $S -H 'content-type: application/json' -d "{\"from\":\"$BUYER\",\"text\":\"1\"}"
 
-# 6. open the report
-open http://localhost:8000/r/DEAL-xxxx    # Windows: start http://localhost:8000/r/DEAL-xxxx
+# 6. open the report: copy the "Full report" link from the buyer's messages (it includes a secret token)
+curl -s http://localhost:8000/dev/outbox | grep -o 'http://localhost:8000/r/[^ "\\]*' | tail -1
 ```
 
 **Pass when:**

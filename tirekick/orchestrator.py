@@ -3,7 +3,7 @@
 This is a working v0 baseline so the team has an end-to-end path from day one (try it with
 TIREKICK_FAKE_AI=1 TIREKICK_DEV=1 and /dev/simulate). A owns it: refine the copy, the edge
 cases and the TODOs. Invariant: nothing goes to the seller unless the buyer approved it,
-except the challenge message and the "got it" acknowledgement.
+except the challenge message, requests to refilm it, and the "got it" acknowledgement.
 """
 
 from __future__ import annotations
@@ -15,8 +15,10 @@ import threading
 from tirekick import negotiate, store, verify
 from tirekick.config import env
 from tirekick.models import (
-    ChatMessage, ChatRole, Deal, DealStatus, NegotiationStatus, Offer, Severity, VerificationReport,
+    ChatMessage, ChatRole, Deal, DealStatus, EvidenceSource, NegotiationStatus, Offer, Severity, VerificationReport,
+    utcnow,
 )
+from tirekick.report.render import report_path
 from tirekick.whatsapp import client as wa
 from tirekick.whatsapp.webhook import IncomingMessage
 
@@ -27,6 +29,7 @@ MAX_PRICE = re.compile(r"\bmax(?:imum)?\s*(?:is|of|:)?\s*\$?\s*(\d{1,3}(?:,\d{3}
 EV_ID = re.compile(r"\s*\(?\bEV-\d{2}\b\)?")
 SEVERITY_ICON = {Severity.RED: "🔴", Severity.YELLOW: "🟡", Severity.GREEN: "🟢"}
 APPROVAL_BUTTONS = [("send", "✅ Send"), ("edit", "✏️ Edit"), ("stop", "🛑 Stop")]
+MAX_REFILMS = 2
 RESET_WORDS = {"reset", "new", "restart"}
 # ponytail: one global lock around every deal read-modify-write so concurrent webhook tasks can't
 # clobber each other's JSON. Verification (~90 s) runs outside it. Per-deal locks if throughput matters.
@@ -40,7 +43,7 @@ GREETING = ("Hi! I'm TireKick 🚗 Paste a car listing (link, text or screenshot
 
 
 def _report_link(deal: Deal) -> str:
-    return f"{env('PUBLIC_BASE_URL', 'http://localhost:8000').rstrip('/')}/r/{deal.deal_id}"
+    return f"{env('PUBLIC_BASE_URL', 'http://localhost:8000').rstrip('/')}{report_path(deal)}"
 
 
 def _join_link(deal: Deal) -> str:
@@ -267,6 +270,12 @@ def on_seller_message(deal: Deal, msg: IncomingMessage) -> tuple[str, str] | Non
 
     if deal.status == DealStatus.CHALLENGE_SENT and is_video:
         deal.chat[-1].media_type = deal.chat[-1].media_type or "video/mp4"
+        if utcnow() > deal.challenge.expires_at:
+            deal.challenge = verify.issue_challenge(deal.listing, deal.deal_id)
+            wa.send_text(deal.seller_wa_id, "Thanks! That code has expired, so I need a video with this new one.")
+            wa.send_text(deal.seller_wa_id, deal.challenge.message_text)
+            store.save_deal(deal)
+            return None
         wa.send_text(deal.seller_wa_id, "Got it, thanks! Checking now.")
         wa.send_text(deal.buyer_wa_id, "🎥 Proof video received. Verifying (about 1 minute)…")
         deal.status = DealStatus.PROOF_RECEIVED
@@ -295,12 +304,43 @@ def _verify_and_report(deal_id: str, video_path: str) -> None:
         store.save_deal(deal)
 
 
+def _add_earlier_findings(deal: Deal, report: VerificationReport) -> None:
+    """A clean retake doesn't erase what an earlier video showed: the buyer sees it, as a yellow item
+    that is never quoted to the seller."""
+    now = {e.summary for e in report.evidence}
+    earlier = list({e.summary: e for e in deal.earlier_findings if e.summary not in now}.values())
+    report.evidence = [
+        e.model_copy(update={"id": f"EV-{i:02d}", "severity": Severity.YELLOW, "verified": False, "price_impact": 0,
+                             "summary": f"In an earlier video: {e.summary}", "refilm": None, "frame_path": None,
+                             "highlight_path": None, "clip_start_s": None, "clip_end_s": None})
+        for i, e in enumerate(earlier, len(report.evidence) + 1)
+    ] + report.evidence
+    report.verdict = report.compute_verdict(report.evidence)
+
+
 def _apply_report(deal: Deal, report: VerificationReport | None) -> None:
     if report is None:
         deal.status = DealStatus.CHALLENGE_SENT
         wa.send_text(deal.seller_wa_id, "Sorry, I couldn't process that video. Could you send the take again?")
         wa.send_text(deal.buyer_wa_id, "⚠️ I couldn't check that video, so I've asked the seller to resend it.")
         return
+    refilm = report.refilm_requests()
+    if refilm and deal.refilms_requested < MAX_REFILMS:
+        deal.refilms_requested += 1
+        deal.status = DealStatus.CHALLENGE_SENT
+        problems = [e for e in report.evidence if e.source == EvidenceSource.VIDEO and e.severity != Severity.GREEN]
+        # "Too blurry" is settled by a better take. Anything the video did show stays on the record.
+        deal.earlier_findings += [e for e in problems if e.severity == Severity.RED or not e.refilm]
+        deal.challenge = verify.issue_challenge(deal.listing, deal.deal_id)  # so old footage can't be reused
+        steps = "\n".join(f"• {r}" for r in refilm)
+        wa.send_text(deal.seller_wa_id, "Thanks for the video! A few things weren't clear enough to check, so I need a "
+                     f"new one with a new code. This time:\n{steps}")
+        wa.send_text(deal.seller_wa_id, deal.challenge.message_text)
+        found = "\n".join(f"{SEVERITY_ICON[e.severity]} {e.summary}" for e in problems)
+        wa.send_text(deal.buyer_wa_id, f"🔁 That video didn't settle everything, so I've asked the seller for a new one "
+                     f"with a new code. What I saw:\n{found}")
+        return
+    _add_earlier_findings(deal, report)
     deal.report = report
     wa.send_text(deal.buyer_wa_id, buyer_summary(deal, report))
     if report.verdict == Severity.RED:

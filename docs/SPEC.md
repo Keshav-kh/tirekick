@@ -106,7 +106,7 @@ It is **liveness detection for a physical object**:
 | # | Check | How | Evidence type if it fails | Default severity |
 |---|---|---|---|---|
 | C1 | The code is visible and matches | Muse Spark reads the code; compared in code | `code_missing` | red |
-| C2 | One continuous take | Muse Spark reports cuts or jumps, with timestamps | `take_has_cuts` | red |
+| C2 | One continuous take | Muse Spark reports cuts or jumps, cross-checked with ffmpeg's scene detection | `take_has_cuts` | red if most runs see a cut, or one run and ffmpeg both do; yellow on a single weak signal |
 | C3 | Windshield VIN read | Muse Spark OCR, then the check digit | `vin_unreadable` / `vin_invalid` | yellow / red |
 | C4 | Door VIN matches the windshield VIN | String compare | `vin_mismatch_doors` | red |
 | C5 | VIN matches the listing (year, make, model, trim, engine) | NHTSA vPIC decode compared with the listing | `vin_listing_mismatch` | red if year, make or model differ; yellow if trim or engine differ |
@@ -143,7 +143,7 @@ All of this is computed **in code** from the evidence list, not by the model.
 
 ## 8. The report
 
-There's a **WhatsApp summary** for the buyer, plus a **web page** at `/r/{deal_id}` rendered by A.
+There's a **WhatsApp summary** for the buyer, plus a **web page** at `/r/{deal_id}/{token}` rendered by A.
 
 - **Header:** the car (decoded VIN, not the listing's claim), asking price, fair price range, overall verdict badge.
 - **Evidence cards:** one per evidence item, sorted red, then yellow, then green. Each shows:

@@ -34,6 +34,12 @@ PRICE_BELOW_MARKET_RATIO = 0.70      # C13: asking < 70% of the comps median
 FAIR_PRICE_FLOOR_RATIO = 0.50
 MUST_LIGHT_FROM_YEAR = 1996          # OBD-II: check-engine / airbag / ABS must sweep on at key-on
 
+# What the seller is asked to show again (Evidence.refilm)
+REFILM_CODE = "Hold the paper with the code close to the camera until every character is sharp"
+REFILM_ONE_TAKE = "Record it in one go, without stopping or editing"
+REFILM_VIN = "Move in close on the windshield VIN and the door sticker, and hold still for 3 seconds each"
+REFILM_DASH = "Film the dashboard close up when you turn the key to ON, for 5 seconds before starting the engine"
+
 
 def _norm(s: str | None) -> str:
     s = (s or "").strip().lower()
@@ -74,11 +80,11 @@ class _Builder:
 
     def add(self, type_: EvidenceType, severity: Severity, summary: str, source: EvidenceSource,
             detail: str = "", t0: float | None = None, t1: float | None = None, impact: int = 0,
-            verified: bool = True) -> None:
+            verified: bool = True, refilm: str | None = None) -> None:
         self.items.append(Evidence(
             id="", type=type_, severity=severity, summary=summary, detail=detail, source=source,
             clip_start_s=t0, clip_end_s=t1 if t1 is not None else (t0 + 2 if t0 is not None else None),
-            price_impact=max(0, int(impact)), verified=verified,
+            price_impact=max(0, int(impact)), verified=verified, refilm=refilm,
         ))
 
 
@@ -90,19 +96,24 @@ def _video_checks(b: _Builder, a: ProofTakeAnalysis, challenge: ProofChallenge, 
         # no VIN..." would quote made-up reasons to the seller, so report exactly one fact.
         b.add(EvidenceType.CODE_MISSING, Severity.RED,
               "The proof video couldn't be analyzed; please send a new one.", V,
-              detail=a.model_notes[:300])
+              detail=a.model_notes[:300], refilm="Film the whole video again")
         return
     # C1 code
     if not a.code_matches:
         b.add(EvidenceType.CODE_MISSING, Severity.RED,
               "The video doesn't show the requested code next to the VIN.", V,
-              detail=f"Expected {challenge.code}, read {a.code_read!r}.", t0=a.code_timestamp_s)
+              detail=f"Expected {challenge.code}, read {a.code_read!r}.", t0=a.code_timestamp_s, refilm=REFILM_CODE)
     # C2 continuous take
     if not a.continuous_take:
         cuts = ", ".join(f"{t:g}s" for t in a.cut_timestamps_s) or "unknown points"
         b.add(EvidenceType.TAKE_HAS_CUTS, Severity.RED,
               f"The video has cuts at {cuts}; we need one continuous take.", V,
-              t0=a.cut_timestamps_s[0] if a.cut_timestamps_s else None)
+              t0=a.cut_timestamps_s[0] if a.cut_timestamps_s else None, refilm=REFILM_ONE_TAKE)
+    elif a.cut_suspected:
+        at = f" at {a.cut_timestamps_s[0]:g}s" if a.cut_timestamps_s else ""
+        b.add(EvidenceType.TAKE_HAS_CUTS, Severity.YELLOW, f"The video may have a cut{at}.", V,
+              detail="Only one of our checks saw it, so it could also be a fast camera move.",
+              t0=a.cut_timestamps_s[0] if a.cut_timestamps_s else None, refilm=REFILM_ONE_TAKE)
     # C11 screen replay
     if a.screen_replay_suspected:
         b.add(EvidenceType.SCREEN_REPLAY, Severity.RED, "The video appears to be filmed from a screen.", V)
@@ -112,14 +123,17 @@ def _video_checks(b: _Builder, a: ProofTakeAnalysis, challenge: ProofChallenge, 
     if not wv or not _VIN_RE.match(wv):
         # nothing read, or not 17 valid VIN characters: an OCR failure, not proof of a fake
         b.add(EvidenceType.VIN_UNREADABLE, Severity.YELLOW, "The windshield VIN wasn't readable.", V,
-              detail=f"Read {wv!r}." if wv else "", t0=a.windshield_vin_timestamp_s)
+              detail=f"Read {wv!r}." if wv else "", t0=a.windshield_vin_timestamp_s, refilm=REFILM_VIN)
     else:
         valid, norm = validate_vin(wv)
+        # One misread character also fails the check digit, so an invalid VIN deserves a closer look
+        # before we call the car a fake. Two valid VINs that differ are not a misread.
+        misread = None if valid else REFILM_VIN
         if not valid:
             if is_north_american(norm):
                 b.add(EvidenceType.VIN_INVALID, Severity.RED,
                       "The VIN read from the windshield fails the standard check digit.", V,
-                      detail=f"Read {norm}.", t0=a.windshield_vin_timestamp_s)
+                      detail=f"Read {norm}.", t0=a.windshield_vin_timestamp_s, refilm=misread)
             else:
                 b.add(EvidenceType.VIN_INVALID, Severity.YELLOW,
                       "VIN check digit not applicable or failed (non-North-American VIN).", V,
@@ -128,12 +142,13 @@ def _video_checks(b: _Builder, a: ProofTakeAnalysis, challenge: ProofChallenge, 
         if door and door != norm:
             b.add(EvidenceType.VIN_MISMATCH_DOORS, Severity.RED,
                   "The windshield VIN and the door-jamb VIN don't match.", V,
-                  detail=f"Windshield {norm}, door {door}.", t0=a.door_vin_timestamp_s)
+                  detail=f"Windshield {norm}, door {door}.", t0=a.door_vin_timestamp_s,
+                  refilm=misread or (None if validate_vin(door)[0] else REFILM_VIN))
         listed_vin = normalize_vin(listing.vin or "")
         if listed_vin and listed_vin != norm:
             b.add(EvidenceType.VIN_LISTING_MISMATCH, Severity.RED,
                   "The VIN in the video doesn't match the VIN in the listing.", V,
-                  detail=f"Video {norm}, listing {listed_vin}.", t0=a.windshield_vin_timestamp_s)
+                  detail=f"Video {norm}, listing {listed_vin}.", t0=a.windshield_vin_timestamp_s, refilm=misread)
         if valid and door == norm and (not listed_vin or listed_vin == norm):
             b.add(EvidenceType.POSITIVE, Severity.GREEN,
                   "The windshield VIN matches the door-jamb sticker" + (" and the listing." if listed_vin else "."),
@@ -150,7 +165,7 @@ def _video_checks(b: _Builder, a: ProofTakeAnalysis, challenge: ProofChallenge, 
         b.add(EvidenceType.WARNING_LIGHT_HIDDEN, Severity.YELLOW,
               "The key-on bulb check (all warning lights on) wasn't clearly shown.", V,
               detail="Ask for a clip of the dashboard at key-on, before starting the engine.",
-              t0=a.key_on_timestamp_s)
+              t0=a.key_on_timestamp_s, refilm=REFILM_DASH)
         flagged = True
     for obs in a.lights:
         label = LIGHT_LABEL.get(obs.light.value, obs.light.value)
@@ -180,7 +195,7 @@ def _video_checks(b: _Builder, a: ProofTakeAnalysis, challenge: ProofChallenge, 
                 b.add(EvidenceType.WARNING_LIGHT_HIDDEN, Severity.YELLOW,
                       f"We couldn't confirm the {label} light came on at key-on.", V,
                       detail="Ask the seller to refilm the dashboard up close at key-on, before starting.",
-                      t0=(obs.key_on_timestamp_s if obs else None) or a.key_on_timestamp_s)
+                      t0=(obs.key_on_timestamp_s if obs else None) or a.key_on_timestamp_s, refilm=REFILM_DASH)
     lit = [o for o in a.lights if o.lit_at_key_on]
     if lit and not flagged:
         off_after = all(o.on_after_start is False for o in lit)
@@ -223,7 +238,8 @@ def _decode_checks(b: _Builder, d: VinDecode, listing: Listing) -> None:
     )
     if core_mismatch:
         b.add(EvidenceType.VIN_LISTING_MISMATCH, Severity.RED,
-              f"The VIN decodes to a {decoded}, not the {listed} in the listing.", D)
+              f"The VIN decodes to a {decoded}, not the {listed} in the listing.", D,
+              refilm=None if d.check_digit_valid else REFILM_VIN)
     else:
         soft = False
         if listing.trim and d.trim and not _loosely_equal(listing.trim, d.trim):

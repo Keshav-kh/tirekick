@@ -30,6 +30,30 @@ def test_code_and_vin_preference():
     assert a.code_matches and a.windshield_vin_read == "1HGCM82633A004352"
 
 
-def test_any_cut_breaks_continuity():
-    a = merge_observations([obs(True), obs(True, cont=False), obs(True)], "x.mp4", challenge())
-    assert a.continuous_take is False
+def test_code_needs_most_runs():
+    a = merge_observations([obs(True), obs(True, code=None), obs(True, code=None)], "x.mp4", challenge())
+    assert not a.code_matches and a.code_read is None
+    assert not merge_observations([obs(True)], "x.mp4", challenge(), runs=3).code_matches  # two runs failed
+    a = merge_observations([obs(True, code="k7q-2xm"), obs(True), obs(True, code=None)], "x.mp4", challenge())
+    assert a.code_matches
+
+
+def test_cut_is_certain_with_most_runs_or_one_run_plus_ffmpeg():
+    cut, clean = obs(True, cont=False), obs(True)
+    assert merge_observations([cut, cut, clean], "x.mp4", challenge()).continuous_take is False
+    a = merge_observations([cut, clean, clean], "x.mp4", challenge(), probe_cuts=[5.03])
+    assert a.continuous_take is False and a.cut_timestamps_s == [5.03]
+
+
+def test_one_weak_cut_signal_is_only_a_suspicion():
+    cut, clean = obs(True, cont=False), obs(True)
+    for a in (merge_observations([cut, clean, clean], "x.mp4", challenge()),
+              merge_observations([clean, clean, clean], "x.mp4", challenge(), probe_cuts=[5.03])):
+        assert a.continuous_take and a.cut_suspected
+    a = merge_observations([clean, clean, clean], "x.mp4", challenge())
+    assert a.continuous_take and not a.cut_suspected
+
+
+def test_model_and_ffmpeg_times_for_the_same_cut_are_listed_once():
+    seen = [obs(True, cont=False).model_copy(update={"cut_timestamps_s": t}) for t in ([5.0], [5.2, 12.0], [5.0])]
+    assert merge_observations(seen, "x.mp4", challenge(), probe_cuts=[5.03]).cut_timestamps_s == [5.03, 12.0]

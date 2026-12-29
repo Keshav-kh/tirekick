@@ -140,3 +140,88 @@ def test_join_code_only_works_once_listing_is_ready():
     say(SELLER, code)
     deal = store.get_deal(code)
     assert deal.seller_wa_id is None and deal.status == DealStatus.NEW
+
+
+def _seller_joined():
+    say(BUYER, LISTING)
+    code = deal_code()
+    say(SELLER, code)
+    return code
+
+
+def _unclear_dashboard(monkeypatch):
+    """The honest fake take, except nobody could see the check-engine light at key-on."""
+    from tirekick import verify
+
+    real = verify.analyze_proof_take
+
+    def blurry(*args, **kw):
+        a = real(*args, **kw)
+        for light in a.lights:
+            if light.light.value == "check_engine":
+                light.lit_at_key_on = None
+        return a
+    monkeypatch.setattr(verify, "analyze_proof_take", blurry)
+    return lambda: monkeypatch.setattr(verify, "analyze_proof_take", real)
+
+
+def test_unclear_video_is_refilmed_before_negotiating(monkeypatch):
+    code = _seller_joined()
+    first_challenge = store.get_deal(code).challenge.challenge_id
+    clear = _unclear_dashboard(monkeypatch)
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.status == DealStatus.CHALLENGE_SENT and deal.pending_draft is None
+    ask, challenge = (m["text"]["body"] for m in to(SELLER)[-2:])
+    assert "dashboard close up" in ask and deal.challenge.code in challenge
+    assert deal.challenge.challenge_id != first_challenge  # a retake needs a new code
+    clear()
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.status == DealStatus.NEGOTIATING
+    assert not any("earlier video" in e.summary for e in deal.report.evidence)  # it was only unclear
+
+
+def test_what_an_earlier_video_showed_stays_in_the_report(monkeypatch):
+    from tirekick import verify
+
+    code = _seller_joined()
+    real = verify.analyze_proof_take
+    monkeypatch.setattr(verify, "analyze_proof_take", lambda *a, **kw: real(*a, **kw).model_copy(
+        update={"continuous_take": False, "cut_timestamps_s": [5.0], "odometer_read": 180000}))
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    assert "The video has cuts at 5s" in to(BUYER)[-1]["text"]["body"]
+    monkeypatch.setattr(verify, "analyze_proof_take", real)
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    earlier = [e for e in deal.report.evidence if e.summary.startswith("In an earlier video:")]
+    assert any("cuts at 5s" in e.summary for e in earlier)
+    assert all(not e.verified and e.severity.value == "yellow" for e in earlier) and deal.report.verdict.value != "green"
+    assert len({e.id for e in deal.report.evidence}) == len(deal.report.evidence)
+    assert "earlier video" not in str(to(SELLER)) and "earlier video" not in deal.pending_draft.message_text
+
+
+def test_refilm_requests_stop_after_two(monkeypatch):
+    code = _seller_joined()
+    _unclear_dashboard(monkeypatch)
+    for _ in range(3):
+        say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.refilms_requested == 2 and deal.status == DealStatus.NEGOTIATING
+    assert any("couldn't confirm the check-engine" in e.summary for e in deal.report.evidence)
+
+
+def test_expired_code_gets_a_new_challenge_instead_of_a_verification():
+    from datetime import timedelta
+
+    code = _seller_joined()
+    deal = store.get_deal(code)
+    old = deal.challenge.challenge_id
+    deal.challenge.expires_at -= timedelta(hours=25)
+    store.save_deal(deal)
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    deal = store.get_deal(code)
+    assert deal.status == DealStatus.CHALLENGE_SENT and deal.report is None
+    assert deal.challenge.challenge_id != old and deal.challenge.code in to(SELLER)[-1]["text"]["body"]
+    say(SELLER, media="clips/honest_accord_01.mp4")
+    assert store.get_deal(code).status == DealStatus.NEGOTIATING

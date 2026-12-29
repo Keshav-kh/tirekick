@@ -7,12 +7,13 @@ PROOF_TAKE_SYSTEM = (
 )
 
 PROOF_TAKE_USER = """This is a seller's proof video for a used {car}. The seller was asked to,
-in ONE continuous take: (1) hold a paper with code "{code}" next to the windshield VIN plate,
+in ONE continuous take: (1) hold a paper with a 6-character code next to the windshield VIN plate,
 (2) show the driver door-jamb VIN sticker, (3) turn the key to ON without starting and hold on
 the dashboard 5 s, (4) show odometer and temperature gauge, (5) start the engine and hold 5 s.
 
 Report, as JSON matching the schema:
-- code_read: the exact characters on the paper, or null. code_timestamp_s.
+- code_read: the exact characters written on the paper, or null if no paper or not every character
+  is readable. code_timestamp_s.
 - continuous_take: true if there are no cuts/jumps; cut_timestamps_s for any discontinuity
   (sudden scene change, lighting jump, frame skip).
 - screen_replay_suspected: true if this looks like a video of a screen (bezels, moire, glare).
@@ -57,3 +58,8 @@ Comparable prices (you may mention them): {comps}
 Seller's last message (may be empty): {seller_message}
 {buyer_instruction}
 Write only the message text."""
+
+BULB_CHECK_USER = """\
+This is a car dashboard with the key at ON. For each warning light, say if its icon is LIT in this image:
+true = you can see that icon glowing; false = the dashboard is readable and that icon isn't glowing anywhere;
+null = too blurry to tell. Don't assume a light is on because others are."""

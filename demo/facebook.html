@@ -154,17 +154,19 @@
 
   :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
   @media (max-width: 1180px) {
-    main { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    /* the listing sits above the chats and grows with the verdict, so let the page scroll */
+    html, body { height: auto; }
+    main { flex: none; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
     .item { grid-column: 1 / -1; display: grid; grid-template-columns: 260px 1fr; }
     .photo { aspect-ratio: auto; min-height: 100%; }
+    .chat { flex: none; height: 60vh; }
     .tabs, .search { display: none; }
   }
   @media (max-width: 760px) {
-    html, body { height: auto; }
-    main { flex: none; grid-template-columns: minmax(0, 1fr); padding: 10px; }
+    main { grid-template-columns: minmax(0, 1fr); padding: 10px; }
     .item { display: block; }
     .photo { aspect-ratio: 4 / 3; }
-    .chat { flex: none; height: 75vh; }
+    .chat { height: 75vh; }
   }
 </style>
 </head>
@@ -350,7 +352,7 @@ function updateListing(text) {
       const kind = line.startsWith("🔴") ? "r" : line.startsWith("🟡") ? "y" : line.startsWith("🟢") ? "g" : null;
       if (kind) list.appendChild(el("li", kind, line.replace(/^\S+\s/, "")));
     }
-    const link = text.match(/https?:\/\/\S+\/r\/DEAL-\d{4}/);
+    const link = text.match(/https?:\/\/\S+\/r\/DEAL-\d{4}\/[\w-]+/);
     if (link) { const a = document.getElementById("check-link"); a.href = link[0]; a.hidden = false; }
   }
 }
