@@ -1,22 +1,28 @@
 # TireKick
 
-**Meta's Muse agent finds a car and haggles. TireKick makes the car prove itself.**
+**Buying a used car from a stranger online? TireKick makes the seller prove the car is real before you
+waste a trip or send a deposit.**
 
-Buying a used car from a stranger on Facebook Marketplace means trusting a few photos and a promise that it
-"runs great". Sellers ask for deposits on cars that don't exist, and a strip of tape over the check-engine
-light hides a fault. Meta's Muse agent can now find listings and negotiate for you, but nothing checks the
-car.
+You paste the listing into WhatsApp. TireKick asks the seller for one short, unedited video: a one-time code
+held next to the VIN, the VIN sticker on the door, the dashboard lights with the key on, the odometer, and the
+engine starting. Then it:
 
-TireKick is a buyer's agent that lives in WhatsApp. Before anyone talks price, the seller has to film one
-short video that proves the car is real, is the car in the listing, and has nothing to hide on the
-dashboard. TireKick checks that video with Muse Spark, runs the VIN through NHTSA, and only then negotiates
-for the buyer, using what it found as leverage. The buyer approves every message before it goes out.
+1. **checks the video**: is it filmed now, is it the car in the listing, is a warning light being hidden?
+2. **tells you** "don't buy", "negotiate with care" or "looks clean", with a still frame for each finding
+3. **haggles for you**, using what it found, and never above your max. You approve every offer before it's sent.
+
+Muse Spark watches the video and SAM 3.1 finds the dashboard. Plain code makes the decision and sets the prices.
+
+![Two dashboards with the key on. In the top one the check-engine light is lit. In the bottom one it is dark.](demo/dashboard_lit_vs_dark.jpg)
+
+*With the key on, every warning light should come on. Top: the check-engine light works. Bottom: it's dark, so
+someone may be hiding a fault. (AI-generated test clips.)*
 
 We built it for the Meta Global AI Developer Hackathon (Indie track, "Build for Your World") with first-time
 buyers in mind: students and young people buying a cheap first car, often with no one to bring along to
 look at it.
 
-**Demo video:** https://youtu.be/oZptKwqpeaw
+**Demo video:** https://youtu.be/oZptKwqpeaw (made in November 2026; the current results are [below](#results))
 
 ## How it works
 
@@ -28,8 +34,8 @@ look at it.
    show the door-jamb VIN, turn the key to ON so every warning light comes on, show the odometer, then start
    the engine. All in one continuous take.
 4. **TireKick checks the video.** Muse Spark watches it three times and reports what it sees; the runs are
-   merged by majority vote. Code then runs 13 checks:
-   - the code is visible and matches, and the take has no cuts and isn't filmed off a screen
+   merged by majority vote. It isn't told the code, so it has to read it. Code then runs 13 checks:
+   - the code is visible and matches, and the take has no cuts (cross-checked with ffmpeg) and isn't filmed off a screen
    - the windshield VIN passes the check digit and matches the door sticker and the listing
    - the NHTSA decode matches the listed year, make, model, trim and engine
    - NHTSA recalls for that model
@@ -37,10 +43,12 @@ look at it.
    - no warning light stays on after the start, the odometer matches the listing, the engine starts cold
    - red flags in the seller's messages (deposit before the video, gift cards, shipping, "I'm deployed")
    - a price far below similar cars
+   If something was only unclear (a blurry VIN, a light nobody could confirm), TireKick asks the seller to
+   film it again, up to twice, instead of rejecting an honest car.
 5. **The verdict is computed in code, never by the model:** any red flag means "don't buy", any yellow means
    "negotiate with care", otherwise "looks clean". The buyer gets a summary in the chat and a report page with
    a still frame for each finding (with a SAM 3.1 highlight where it can find one), the recall list, and
-   questions to ask the mechanic.
+   questions to ask the mechanic. The report link has a secret in it, so the seller can't open it.
 6. **TireKick negotiates.** Every price comes from code: the opening offer is based on the comps and the
    findings, each counter moves a third of the way, and nothing ever goes above the buyer's max. Muse Spark
    only writes the words, and every draft is checked before the buyer sees it: it can only cite real
@@ -58,7 +66,10 @@ AI-played sellers.
 | Red team: 6 attempts to fool it (AI-generated take, old video or wrong code, a different car) | **6 of 6 caught**. The false-alarm rate on real, honest videos is untested. |
 | Negotiation: 60 simulated negotiations | TireKick got **84%** of the possible discount, a student on their own got **51%**. Deals reached: **30/30** vs **15/30**. |
 | 200 public listings (US Cars dataset) | **96%** are a model with at least one NHTSA recall. |
-| Hidden check-engine light | **0 of 3 caught** when we measured: "can't tell" counted as a pass. That's fixed now (an unconfirmed light is flagged and the seller is asked to refilm) but not re-measured yet. |
+| Dark check-engine light, 3 clips | November: **0 of 3 caught**. December, zooming in on the dashboard with SAM 3.1: **1 of 3 flagged, 2 of 3 sent back for a refilm, none passed**. All 3 clips with the light working were read correctly. |
+
+The negotiation numbers are from November 2026, the video numbers from December. Details are in
+[eval/RESULTS.md](eval/RESULTS.md).
 
 ## Try it yourself
 
@@ -129,7 +140,7 @@ Add `TIREKICK_FAKE_AI=1` to try the whole flow without an API key (canned answer
 pytest
 ```
 
-The tests need no network and no keys.
+The tests need no network and no keys. The ones that touch a video need ffmpeg and are skipped without it.
 
 ## What's in the repo
 
@@ -147,7 +158,8 @@ The tests need no network and no keys.
 
 - **Muse Spark** (Meta Model API) to read listings, watch the proof video, search for comparable prices,
   scan the chat for scam signals, and write the negotiation messages
-- **SAM 3.1** (Meta Model API) to highlight the evidence in the report's still frames
+- **SAM 3.1** (Meta Model API) to find the dashboard so the warning lights can be read close up, and to
+  highlight the evidence in the report's still frames
 - **WhatsApp Cloud API** for the buyer and seller chats
 - NHTSA **vPIC** (VIN decode) and **Recalls** APIs
 - Python, FastAPI, Pydantic, pytest

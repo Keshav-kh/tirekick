@@ -8,6 +8,36 @@ with `eval/stitch_clips.py`. These results show how TireKick handles synthetic p
 Real-dashboard accuracy and the false-alarm rate on honest sellers are **untested**, and testing them
 is our first next step. The negotiation study uses **AI-played sellers**, not people.
 
+## Update, Dec 28-29 2026 (live, `muse-spark-1.3` and `sam-3.1`)
+
+Same AI-generated clips as below, new code. Sections 2 and 3 keep the November numbers.
+
+**What changed**
+- The model is no longer told the expected code, and most runs have to read it. In November the prompt
+  contained the code and one matching run was enough. It still reads `K7Q2XM` correctly without the hint.
+- The bulb check now zooms in: SAM 3.1 finds the dashboard in 3 full-resolution stills, we crop to it, and
+  Muse Spark reads each crop. A light is "dark" only if every still agrees; if they don't, we ask for a refilm.
+- A cut counts when at least half the runs see one, or when one run and ffmpeg agree. ffmpeg's threshold went
+  from 0.5 (2 of 10 cuts found on the stitched clips) to 0.3 (10 of 10, no false cuts in 5 single-take pieces).
+
+**Check-engine light**, 3 clips where it is dark and 3 where it is lit, one full check each:
+
+| | Whole frame only | With the zoom |
+|---|---|---|
+| Dark light flagged as dark | 0/3 | 1/3 |
+| Dark light not confirmed (refilm requested) | 2/3 | 2/3 |
+| **Dark light reported as lit (a false pass)** | **1/3** | **0/3** |
+| Lit light confirmed | 2/3 | 3/3 |
+
+Reading single stills, cropped by hand to the same area: dark light called dark 21/24, called lit 0/24; lit
+light called lit 24/24. On the uncropped stills it was 0/9, 2/9 and 5/9.
+
+**Red team:** 6/6 still flagged red. As before, that says little by itself, because every clip is a stitched fake.
+
+**Still unknown:** anything about a real car. These are 6 clips built from 2 dashboard shots, and the zoom was
+developed on them. The other lights are less reliable (airbag, brake and tire pressure were often "can't
+tell"), and "stays on after the engine starts" still comes from the whole frame.
+
 ## 1. Listing study (200 listings)
 
 Source: the public Kaggle "US Cars" dataset (AuctionExport auction listings, ~2020), 200 clean-title US
