@@ -327,6 +327,7 @@ class Deal(BaseModel):
     challenge: ProofChallenge | None = None
     report: VerificationReport | None = None
     refilms_requested: int = 0
+    earlier_findings: list[Evidence] = Field(default_factory=list)  # what rejected takes showed
     negotiation: NegotiationState | None = None
     pending_draft: Offer | None = None  # waiting for buyer's 1/2/3
     awaiting_edit: bool = False         # buyer pressed 2/Edit; their next text is the instruction

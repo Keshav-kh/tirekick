@@ -44,7 +44,8 @@ look at it.
    - red flags in the seller's messages (deposit before the video, gift cards, shipping, "I'm deployed")
    - a price far below similar cars
    If something was only unclear (a blurry VIN, a light nobody could confirm), TireKick asks the seller to
-   film it again, up to twice, instead of rejecting an honest car.
+   film it again with a new code, up to twice, instead of rejecting an honest car. Anything the earlier
+   video did show, like a cut, stays in the buyer's report.
 5. **The verdict is computed in code, never by the model:** any red flag means "don't buy", any yellow means
    "negotiate with care", otherwise "looks clean". The buyer gets a summary in the chat and a report page with
    a still frame for each finding (with a SAM 3.1 highlight where it can find one), the recall list, and

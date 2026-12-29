@@ -58,25 +58,21 @@ def _read_still(video_path: str, t: float, work: Path) -> BulbCheck | None:
 
 
 def merge_reads(reads: list[bool | None]) -> bool | None:
-    """Lit if most stills show it. Dark only if every still agrees (at least two), because dark means red."""
+    """Lit if most stills show it. Dark only if every still agrees, because dark means red. A still we
+    couldn't read is a None and counts against both, so one lucky read can't settle it."""
     if reads.count(True) * 2 > len(reads):
         return True
-    return False if len(reads) >= 2 and reads.count(False) == len(reads) else None
+    return False if reads and reads.count(False) == len(reads) else None
 
 
 def confirm_lights(video_path: str, analysis: ProofTakeAnalysis, work: Path) -> list[LightObservation]:
     """`analysis.lights` with lit_at_key_on replaced by the zoomed reading (None when we couldn't zoom)."""
-    start, reads = analysis.key_on_timestamp_s, []
+    start = analysis.key_on_timestamp_s
+    reads: list[BulbCheck | None] = []
     if start is not None:
         end = analysis.engine_start_timestamp_s
         window = min(end - start, MAX_WINDOW_S) if end is not None and end > start else MAX_WINDOW_S / 2
         with ThreadPoolExecutor(max_workers=len(STILLS_AT)) as pool:
-            found = pool.map(lambda f: _read_still(video_path, start + f * window, work), STILLS_AT)
-            reads = [r for r in found if r is not None]
-    lights = []
-    for o in analysis.lights:
-        lit = merge_reads([getattr(r, o.light.value) for r in reads])
-        # A light that never came on can't have "stayed on" after the start: drop the wide shot's guess.
-        after = None if lit is False else o.on_after_start
-        lights.append(o.model_copy(update={"lit_at_key_on": lit, "on_after_start": after}))
-    return lights
+            reads = list(pool.map(lambda f: _read_still(video_path, start + f * window, work), STILLS_AT))
+    return [o.model_copy(update={"lit_at_key_on": merge_reads([r and getattr(r, o.light.value) for r in reads])})
+            for o in analysis.lights]

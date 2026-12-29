@@ -15,7 +15,7 @@ import threading
 from tirekick import negotiate, store, verify
 from tirekick.config import env
 from tirekick.models import (
-    ChatMessage, ChatRole, Deal, DealStatus, NegotiationStatus, Offer, Severity, VerificationReport,
+    ChatMessage, ChatRole, Deal, DealStatus, EvidenceSource, NegotiationStatus, Offer, Severity, VerificationReport,
     utcnow,
 )
 from tirekick.report.render import report_path
@@ -304,6 +304,20 @@ def _verify_and_report(deal_id: str, video_path: str) -> None:
         store.save_deal(deal)
 
 
+def _add_earlier_findings(deal: Deal, report: VerificationReport) -> None:
+    """A clean retake doesn't erase what an earlier video showed: the buyer sees it, as a yellow item
+    that is never quoted to the seller."""
+    now = {e.summary for e in report.evidence}
+    earlier = list({e.summary: e for e in deal.earlier_findings if e.summary not in now}.values())
+    report.evidence = [
+        e.model_copy(update={"id": f"EV-{i:02d}", "severity": Severity.YELLOW, "verified": False, "price_impact": 0,
+                             "summary": f"In an earlier video: {e.summary}", "refilm": None, "frame_path": None,
+                             "highlight_path": None, "clip_start_s": None, "clip_end_s": None})
+        for i, e in enumerate(earlier, len(report.evidence) + 1)
+    ] + report.evidence
+    report.verdict = report.compute_verdict(report.evidence)
+
+
 def _apply_report(deal: Deal, report: VerificationReport | None) -> None:
     if report is None:
         deal.status = DealStatus.CHALLENGE_SENT
@@ -314,12 +328,19 @@ def _apply_report(deal: Deal, report: VerificationReport | None) -> None:
     if refilm and deal.refilms_requested < MAX_REFILMS:
         deal.refilms_requested += 1
         deal.status = DealStatus.CHALLENGE_SENT
+        problems = [e for e in report.evidence if e.source == EvidenceSource.VIDEO and e.severity != Severity.GREEN]
+        # "Too blurry" is settled by a better take. Anything the video did show stays on the record.
+        deal.earlier_findings += [e for e in problems if e.severity == Severity.RED or not e.refilm]
+        deal.challenge = verify.issue_challenge(deal.listing, deal.deal_id)  # so old footage can't be reused
         steps = "\n".join(f"• {r}" for r in refilm)
-        wa.send_text(deal.seller_wa_id, "Thanks for the video! A few things weren't clear enough to check. Could you film "
-                     f"all the steps once more, with the same code (*{deal.challenge.code}*)? This time:\n{steps}")
-        wa.send_text(deal.buyer_wa_id, f"🔁 I couldn't confirm everything in that video, so I've asked the seller to "
-                     f"film it again:\n{steps}")
+        wa.send_text(deal.seller_wa_id, "Thanks for the video! A few things weren't clear enough to check, so I need a "
+                     f"new one with a new code. This time:\n{steps}")
+        wa.send_text(deal.seller_wa_id, deal.challenge.message_text)
+        found = "\n".join(f"{SEVERITY_ICON[e.severity]} {e.summary}" for e in problems)
+        wa.send_text(deal.buyer_wa_id, f"🔁 That video didn't settle everything, so I've asked the seller for a new one "
+                     f"with a new code. What I saw:\n{found}")
         return
+    _add_earlier_findings(deal, report)
     deal.report = report
     wa.send_text(deal.buyer_wa_id, buyer_summary(deal, report))
     if report.verdict == Severity.RED:
