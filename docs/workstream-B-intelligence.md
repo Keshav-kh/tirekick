@@ -117,7 +117,7 @@ User prompt (fill in the template):
 This is a seller's proof video for a used {year} {make} {model}. The seller was asked to,
 in ONE continuous take: (1) hold a paper with a 6-character code next to the windshield VIN plate,
 (2) show the driver door-jamb VIN sticker, (3) turn the key to ON without starting and hold on
-the dashboard 5 s, (4) show odometer and temperature gauge, (5) start the engine and hold 5 s.
+the dashboard 5 s, (4) show odometer and temperature gauge, (5) start the engine and hold 10 s.
 
 Report, as JSON matching the schema:
 - code_read: the exact characters written on the paper, or null if no paper or not every character
@@ -139,7 +139,7 @@ Report, as JSON matching the schema:
 
 **3-run merge** (`runs=3`, temperature 0.3):
 - Per light, take the majority of `lit_at_key_on` and `on_after_start`, ignoring nulls. A tie gives `None`.
-- `lit_at_key_on` is then replaced by the zoomed reading (`verify/dash_zoom.py`): SAM 3.1 finds the dashboard in 3 stills, and Muse Spark reads each crop. Dark needs every still to agree; no usable zoom means `None`.
+- `lit_at_key_on` is then replaced by the zoomed reading (`verify/dash_zoom.py`): SAM 3.1 finds the dashboard in 3 stills from the first 2 s, we crop around everything it found, and Muse Spark reads each crop. Dark needs every still to agree; no usable zoom means `None`.
 - `agreement` = fraction of (light × field) pairs where all 3 runs agreed.
 - For VINs, prefer the reading that **passes the check digit**. Otherwise take the most common string.
 - The code has to be read by **most** runs. The prompt never contains the expected code, so the model can't echo it back.
@@ -165,11 +165,12 @@ Implement exactly the table in [SPEC §6.3](SPEC.md#63-checks-performed). Starti
 | `vin_listing_mismatch` (trim) | yellow | 500 (`TRIM_MISMATCH_IMPACT`) | "The VIN decodes to the {trim} trim, not the {listed_trim} listed." |
 | `vin_listing_mismatch` (engine: displacement differs by more than 0.15 L, or cylinder count differs) | yellow | 500 (`ENGINE_MISMATCH_IMPACT`) | "The VIN decodes to a {engine} engine, not the {listed_engine} listed." |
 | `recall_found` | yellow | 100 each (`RECALL_IMPACT`), one item per top-level system, at most 3 items and 300 in total | "There's an NHTSA recall for this model: {component}." |
-| `warning_light_hidden` (check-engine, airbag, ABS; car 1996 or newer) | red | 0 | "The {light} light didn't come on at key-on (bulb check)." |
+| `warning_light_hidden` (check-engine, airbag, ABS; car 1996 or newer) | red | 0 | "The {light} light didn't come on at key-on (bulb check)." The seller can refilm it. |
 | `warning_light_hidden` (other lights, or a pre-1996 car) | yellow | 0 | same |
 | `warning_light_hidden` (no light seen on at key-on at all) | yellow | 0 | "The key-on bulb check (all warning lights on) wasn't clearly shown." |
 | `warning_light_hidden` (a must-light the model can't confirm: "can't tell" or not reported, while others are lit) | yellow | 0 | "We couldn't confirm the {light} light came on at key-on." (also suppresses the green all-lights line) |
 | `warning_light_on` (critical: check-engine, airbag, oil, brake) | red | 0 | "The {light} light stays on after the engine starts." |
+| `warning_light_on` (airbag, video ends under 8 s after the start) | yellow, refilm | 0 | "The airbag light was still on just after the engine started." |
 | `warning_light_on` (other) | yellow | 150 (`LIGHT_ON_IMPACT`) | "The {light} light stays on after the engine starts." |
 | `odometer_mismatch` (lower than listed by more than 5%) | red | 0 | "The odometer reads {read}, the listing says {listed}." |
 | `odometer_mismatch` (higher than listed by more than 5%) | yellow | 0.10 × extra miles, capped at 1500 (`EXTRA_MILES_RATE`, `EXTRA_MILES_CAP`) | "The odometer reads {read}, higher than the {listed} listed." |

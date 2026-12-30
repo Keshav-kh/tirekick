@@ -7,7 +7,7 @@ import pytest
 from tirekick.models import LightName, LightObservation, ProofTakeAnalysis
 from tirekick.verify import dash_zoom
 from tirekick.verify.dash_zoom import BulbCheck, confirm_lights, merge_reads
-from tirekick.verify.highlight import sam_model
+from tirekick.verify.highlight import Box, sam_model
 
 
 def take(**kw):
@@ -34,6 +34,22 @@ def test_the_close_up_overrules_the_wide_shot(monkeypatch):
     assert light.lit_at_key_on is False
     assert light.on_after_start is True  # a "stays on" warning is never dropped, even if the two reads conflict
     assert len(times) == 3 and all(10.0 < t < 12.0 for t in times)  # before the engine starts and lights go off
+
+
+def test_stills_are_taken_early_because_the_engine_start_is_a_guess(monkeypatch):
+    # On a real Mazda clip the lights came on at 0.6s and went off at 2.0s, but the model put the start at 4.5s.
+    times = []
+    monkeypatch.setattr(dash_zoom, "_read_still", lambda video, t, work: times.append(t))
+    confirm_lights("x.mp4", take(key_on_timestamp_s=0.5, engine_start_timestamp_s=4.5), Path("."))
+    assert sum(0.6 < t < 1.9 for t in times) == 2
+
+
+def test_the_crop_covers_every_part_of_the_dashboard_sam_found():
+    # On a real Hyundai clip SAM was surest about the small centre screen; the warning lights were outside it.
+    screen, gauge = Box(200, 80, 399, 569, 1000, 1000, 0.91), Box(400, 50, 799, 829, 1000, 1000, 0.63)
+    x, y, w, h = dash_zoom.crop_area([screen, gauge])
+    assert x < 200 and y < 50 and x + w > 800 and y + h > 830       # both boxes, plus a margin
+    assert dash_zoom.crop_area([Box(0, 0, 999, 999, 1000, 1000)]) == (0, 0, 1000, 1000)  # never outside the picture
 
 
 def test_one_good_still_out_of_three_is_not_enough(monkeypatch):

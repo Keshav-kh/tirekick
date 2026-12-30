@@ -38,6 +38,37 @@ light called lit 24/24. On the uncropped stills it was 0/9, 2/9 and 5/9.
 developed on them. The other lights are less reliable (airbag, brake and tire pressure were often "can't
 tell"), and "stays on after the engine starts" still comes from the whole frame.
 
+## First real dashboards, Dec 29 2026 (live)
+
+Four free stock clips of real cars from Pexels ([Mazda](https://www.pexels.com/video/close-up-of-speedometer-with-illuminated-icons-35585184/),
+[Hyundai](https://www.pexels.com/video/dashboard-in-car-after-launching-engine-13850345/),
+[Mercedes](https://www.pexels.com/video/close-up-video-of-the-car-s-speedometer-6312479/),
+[engine revving](https://www.pexels.com/video/tachometer-gauge-of-a-car-5777431/)). They show only the dashboard, so
+there is no code, VIN or full proof take. We wrote down what each clip shows before running it, once per version.
+
+| Clip | What it shows | Before | After |
+|---|---|---|---|
+| Mazda | check-engine lit, engine starts at 2 s | not confirmed; red flag for the airbag light | **confirmed**; airbag yellow (clip ends 4.5 s after the start) |
+| Hyundai | check-engine lit | bulb check "not shown"; red flag for the airbag light | **confirmed**; ABS (not visible in the clip) not confirmed |
+| Mercedes | half the dashboard out of focus | red flag for a "dark" airbag light | airbag and check-engine not confirmed |
+| Revving | engine already running, one cut at 2.16 s | cut found | cut found |
+
+Both odometers in view were read correctly (32,489 km and 145,152 km).
+
+**What was wrong, and the fix**
+- SAM returns each gauge or screen separately and we kept one box, which cut the lights out. We now crop around all of them.
+- The model put the Mazda's engine start at 4.5 s, so two stills came after the lights went off. Stills now come from the
+  first 2 s after key-on.
+- An airbag light normally takes about 6-7 s to go off. It is red only if the video runs at least 8 s past the start.
+- "Dark" and "out of focus or out of the picture" were treated alike. The prompt now separates them, and a dark must-light
+  can be refilmed before it counts against the seller.
+
+**Check-engine light on the AI clips, re-run with these fixes:** dark light flagged 3/3 (was 1/3), lit light confirmed
+3/3 (was 3/3), no false pass.
+
+**Still unknown:** a full proof take of a real car has never been tested. These fixes were developed on the same clips
+they are measured on, with one full check per clip, so treat them as fixed examples and not as an accuracy rate.
+
 ## 1. Listing study (200 listings)
 
 Source: the public Kaggle "US Cars" dataset (AuctionExport auction listings, ~2020), 200 clean-title US

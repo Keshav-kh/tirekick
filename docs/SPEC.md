@@ -84,7 +84,7 @@ The challenge message (exact text, owned by B, sent by A):
 > 2. Show the **VIN sticker on the driver's door jamb**.
 > 3. Sit in the driver's seat. Turn the key to **ON without starting** (or press Start once without the brake). Hold for **5 seconds** on the dashboard so all the warning lights show.
 > 4. Show the **odometer** and the **temperature gauge**.
-> 5. **Start the engine** and keep the dashboard in view for **5 more seconds**.
+> 5. **Start the engine** and keep the dashboard in view for **10 more seconds**.
 >
 > The engine should be **cold** (not driven in the last ~2 hours). The code expires in 24 hours.
 

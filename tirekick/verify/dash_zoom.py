@@ -16,13 +16,14 @@ from pydantic import BaseModel
 
 from tirekick.models import LightObservation, ProofTakeAnalysis
 from tirekick.verify import prompts
-from tirekick.verify.highlight import segment_boxes
+from tirekick.verify.highlight import Box, segment_boxes
 from tirekick.verify.muse import image_part, muse_json, text_part
 
 log = logging.getLogger(__name__)
 
 DASH_PHRASE = "dashboard display"    # SAM finds nothing for "instrument cluster"
-MAX_WINDOW_S = 4.0
+CROP_MARGIN = 0.15                   # warning lights often sit just outside the gauges
+WINDOW_S = 2.0                       # look early: the model's engine-start time can be seconds late
 STILLS_AT = (0.3, 0.5, 0.8)          # fractions of the key-on window
 
 
@@ -40,6 +41,15 @@ def _ffmpeg(*args: str) -> None:
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *args], check=True, timeout=60)
 
 
+def crop_area(boxes: list[Box]) -> tuple[int, int, int, int]:
+    """(x, y, w, h) around every box plus a margin: SAM often returns each gauge or screen separately."""
+    x1, y1 = min(b.x1 for b in boxes), min(b.y1 for b in boxes)
+    x2, y2 = max(b.x2 for b in boxes) + 1, max(b.y2 for b in boxes) + 1
+    mx, my = int((x2 - x1) * CROP_MARGIN), int((y2 - y1) * CROP_MARGIN)
+    x, y = max(0, x1 - mx), max(0, y1 - my)
+    return x, y, min(boxes[0].w, x2 + mx) - x, min(boxes[0].h, y2 + my) - y
+
+
 def _read_still(video_path: str, t: float, work: Path) -> BulbCheck | None:
     try:
         still, crop = work / f"dash_{t:.2f}.jpg", work / f"dash_{t:.2f}_zoom.jpg"
@@ -47,9 +57,8 @@ def _read_still(video_path: str, t: float, work: Path) -> BulbCheck | None:
         boxes = segment_boxes(still, DASH_PHRASE)
         if not boxes:
             return None
-        b = max(boxes, key=lambda x: x.confidence or 0)
-        _ffmpeg("-i", str(still), "-vf", f"crop={b.x2 - b.x1 + 1}:{b.y2 - b.y1 + 1}:{b.x1}:{b.y1},scale=1600:-2",
-                "-q:v", "2", str(crop))
+        x, y, w, h = crop_area(boxes)
+        _ffmpeg("-i", str(still), "-vf", f"crop={w}:{h}:{x}:{y},scale=1600:-2", "-q:v", "2", str(crop))
         return muse_json([{"role": "user", "content": [text_part(prompts.BULB_CHECK_USER), image_part(crop)]}],
                          BulbCheck, tag="bulb_check")
     except Exception as e:  # noqa: BLE001 - an unread still just means the light stays unconfirmed
@@ -71,7 +80,7 @@ def confirm_lights(video_path: str, analysis: ProofTakeAnalysis, work: Path) -> 
     reads: list[BulbCheck | None] = []
     if start is not None:
         end = analysis.engine_start_timestamp_s
-        window = min(end - start, MAX_WINDOW_S) if end is not None and end > start else MAX_WINDOW_S / 2
+        window = min(end - start, WINDOW_S) if end is not None and end > start else WINDOW_S
         with ThreadPoolExecutor(max_workers=len(STILLS_AT)) as pool:
             reads = list(pool.map(lambda f: _read_still(video_path, start + f * window, work), STILLS_AT))
     return [o.model_copy(update={"lit_at_key_on": merge_reads([r and getattr(r, o.light.value) for r in reads])})

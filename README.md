@@ -59,15 +59,16 @@ look at it.
 ## Results
 
 All numbers are from [eval/RESULTS.md](eval/RESULTS.md), which has the method and the caveats. We had no
-real car during the hackathon, so the video tests use AI-generated clips and the negotiation study uses
-AI-played sellers.
+real car during the hackathon, so the video tests use AI-generated clips (plus four stock clips of real
+dashboards) and the negotiation study uses AI-played sellers.
 
 | Test | Result |
 |---|---|
 | Red team: 6 attempts to fool it (AI-generated take, old video or wrong code, a different car) | **6 of 6 caught**. The false-alarm rate on real, honest videos is untested. |
 | Negotiation: 60 simulated negotiations | TireKick got **84%** of the possible discount, a student on their own got **51%**. Deals reached: **30/30** vs **15/30**. |
 | 200 public listings (US Cars dataset) | **96%** are a model with at least one NHTSA recall. |
-| Dark check-engine light, 3 clips | November: **0 of 3 caught**. December, zooming in on the dashboard with SAM 3.1: **1 of 3 flagged, 2 of 3 sent back for a refilm, none passed**. All 3 clips with the light working were read correctly. |
+| Dark check-engine light, 3 clips | November: **0 of 3 caught**. December, zooming in on the dashboard with SAM 3.1: **3 of 3 caught**. All 3 clips with the light working were read correctly. |
+| Real dashboards, 4 stock clips | Working check-engine light confirmed on **both clips that clearly show it**. No false red flag on the lights, after fixing what the first run got wrong. |
 
 The negotiation numbers are from November 2026, the video numbers from December. Details are in
 [eval/RESULTS.md](eval/RESULTS.md).
@@ -170,8 +171,8 @@ The tests need no network and no keys. The ones that touch a video need ffmpeg a
 - TireKick is not a mechanical inspection. It always tells the buyer to get one before paying.
 - Recalls are listed per model (year, make and model), not per VIN. The report says so and links to
   nhtsa.gov/recalls to check the specific car.
-- Everything video-related was tested on AI-generated clips and AI-played sellers, not real cars or real
-  people. Measuring false alarms on real, honest sellers is the first thing we'd do next.
+- No full proof video of a real car has been tested, only AI-generated clips and four stock clips of real
+  dashboards. Sellers were AI-played. Measuring false alarms on real, honest sellers is the first thing we'd do next.
 - It never moves money and never shares an address.
 
 ## License

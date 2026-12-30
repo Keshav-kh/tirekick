@@ -12,7 +12,7 @@ import subprocess
 
 from tirekick.config import data_path
 from tirekick.models import (
-    CRITICAL_IF_ON, MUST_LIGHT, Evidence, EvidenceSource, EvidenceType, Listing, PriceComps,
+    CRITICAL_IF_ON, MUST_LIGHT, Evidence, EvidenceSource, EvidenceType, LightName, Listing, PriceComps,
     ProofChallenge, ProofTakeAnalysis, Recall, Severity, VerificationReport, VinDecode,
 )
 from tirekick.verify.vin import _VIN_RE, is_north_american, normalize_vin, validate_vin
@@ -39,6 +39,8 @@ REFILM_CODE = "Hold the paper with the code close to the camera until every char
 REFILM_ONE_TAKE = "Record it in one go, without stopping or editing"
 REFILM_VIN = "Move in close on the windshield VIN and the door sticker, and hold still for 3 seconds each"
 REFILM_DASH = "Film the dashboard close up when you turn the key to ON, for 5 seconds before starting the engine"
+REFILM_AIRBAG = "After starting the engine, keep the dashboard in view for 10 seconds so the airbag light can go off"
+AIRBAG_SELF_TEST_S = 8               # manuals say the light goes off after about 6-7 s
 
 
 def _norm(s: str | None) -> str:
@@ -175,8 +177,16 @@ def _video_checks(b: _Builder, a: ProofTakeAnalysis, challenge: ProofChallenge, 
             b.add(EvidenceType.WARNING_LIGHT_HIDDEN, sev,
                   f"The {label} light didn't come on at key-on (bulb check).", V,
                   detail="A light that never comes on can hide a fault (tape or a pulled bulb).",
-                  t0=obs.key_on_timestamp_s or a.key_on_timestamp_s)
-        if obs.on_after_start:
+                  t0=obs.key_on_timestamp_s or a.key_on_timestamp_s,
+                  refilm=REFILM_DASH if sev == Severity.RED else None)  # it may just be out of the picture
+        if obs.on_after_start and obs.light == LightName.AIRBAG and a.engine_start_timestamp_s is not None \
+                and a.duration_s is not None and a.duration_s - a.engine_start_timestamp_s < AIRBAG_SELF_TEST_S:
+            flagged = True
+            b.add(EvidenceType.WARNING_LIGHT_ON, Severity.YELLOW,
+                  "The airbag light was still on just after the engine started.", V,
+                  detail="It normally takes a few seconds to go off, and the video ended too soon to tell.",
+                  t0=obs.after_start_timestamp_s or a.engine_start_timestamp_s, refilm=REFILM_AIRBAG)
+        elif obs.on_after_start:
             flagged = True
             critical = obs.light in CRITICAL_IF_ON
             b.add(EvidenceType.WARNING_LIGHT_ON, Severity.RED if critical else Severity.YELLOW,

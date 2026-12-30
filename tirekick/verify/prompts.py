@@ -9,7 +9,7 @@ PROOF_TAKE_SYSTEM = (
 PROOF_TAKE_USER = """This is a seller's proof video for a used {car}. The seller was asked to,
 in ONE continuous take: (1) hold a paper with a 6-character code next to the windshield VIN plate,
 (2) show the driver door-jamb VIN sticker, (3) turn the key to ON without starting and hold on
-the dashboard 5 s, (4) show odometer and temperature gauge, (5) start the engine and hold 5 s.
+the dashboard 5 s, (4) show odometer and temperature gauge, (5) start the engine and hold 10 s.
 
 Report, as JSON matching the schema:
 - code_read: the exact characters written on the paper, or null if no paper or not every character
@@ -62,4 +62,5 @@ Write only the message text."""
 BULB_CHECK_USER = """\
 This is a car dashboard with the key at ON. For each warning light, say if its icon is LIT in this image:
 true = you can see that icon glowing; false = the dashboard is readable and that icon isn't glowing anywhere;
-null = too blurry to tell. Don't assume a light is on because others are."""
+null = can't tell, because part of the dashboard is out of focus, covered or outside the picture and that icon
+could be there. Don't assume a light is on because others are."""

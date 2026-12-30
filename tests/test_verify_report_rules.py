@@ -183,6 +183,15 @@ def test_c8_light_on_after_start_red_if_critical_else_yellow():
     assert e.severity == S.YELLOW and e.price_impact == rb.LIGHT_ON_IMPACT
 
 
+def test_c8_airbag_light_gets_time_to_finish_its_self_test():
+    on = lights(airbag=(True, True))
+    e = only(report(clean(lights=on, duration_s=29)), T.WARNING_LIGHT_ON)      # 5 s after the start
+    assert e.severity == S.YELLOW and e.refilm and e.price_impact == 0
+    assert only(report(clean(lights=on, duration_s=34)), T.WARNING_LIGHT_ON).severity == S.RED
+    e = only(report(clean(lights=lights(brake=(True, True)), duration_s=29)), T.WARNING_LIGHT_ON)
+    assert e.severity == S.RED                                                # only the airbag light is this slow
+
+
 def test_c9_odometer_lower_red_higher_yellow_with_capped_impact():
     e = only(report(clean(odometer_read=100000)), T.ODOMETER_MISMATCH)
     assert e.severity == S.RED and "100,000" in e.summary
@@ -292,6 +301,11 @@ def test_misread_vin_can_be_refilmed_but_two_valid_vins_cannot():
     assert not report(clean(), decode(year=2013)).refilm_requests()
     other_car = report(clean(door_vin_read="1M8GDM9AXKP042788"))
     assert other_car.verdict == S.RED and not other_car.refilm_requests()
+
+
+def test_a_dark_must_light_is_red_but_the_seller_can_show_it_again():
+    r = report(clean(lights=lights(check_engine=(False, False))))
+    assert r.verdict == S.RED and r.refilm_requests() == [rb.REFILM_DASH]
 
 
 def test_a_real_red_flag_rules_out_a_refilm():
