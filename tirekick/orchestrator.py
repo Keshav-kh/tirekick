@@ -15,10 +15,11 @@ import threading
 from tirekick import negotiate, store, verify
 from tirekick.config import env
 from tirekick.models import (
-    ChatMessage, ChatRole, Deal, DealStatus, EvidenceSource, NegotiationStatus, Offer, Severity, VerificationReport,
-    utcnow,
+    ChatMessage, ChatRole, Deal, DealStatus, Evidence, EvidenceSource, EvidenceType, NegotiationStatus, Offer,
+    Severity, VerificationReport, utcnow,
 )
 from tirekick.report.render import report_path
+from tirekick.verify.report_builder import LIGHT_LABEL
 from tirekick.whatsapp import client as wa
 from tirekick.whatsapp.webhook import IncomingMessage
 
@@ -304,13 +305,28 @@ def _verify_and_report(deal_id: str, video_path: str) -> None:
         store.save_deal(deal)
 
 
+def _light_still_open(e: Evidence, report: VerificationReport) -> bool:
+    """A dark light, or an airbag light that stayed on, is only settled by a video that shows it working.
+    "Can't tell" doesn't count: otherwise a blurry retake would clear it."""
+    if not e.refilm or e.type not in (EvidenceType.WARNING_LIGHT_HIDDEN, EvidenceType.WARNING_LIGHT_ON):
+        return False
+    for o in report.analysis.lights if report.analysis else []:
+        if f"The {LIGHT_LABEL.get(o.light.value)} light" in e.summary:
+            return not (o.lit_at_key_on if e.type == EvidenceType.WARNING_LIGHT_HIDDEN else o.on_after_start is False)
+    return True
+
+
 def _add_earlier_findings(deal: Deal, report: VerificationReport) -> None:
     """A clean retake doesn't erase what an earlier video showed: the buyer sees it, as a yellow item
-    that is never quoted to the seller."""
+    that is never quoted to the seller. A warning light the retakes never cleared stays red."""
+    for e in report.evidence:
+        if e.type == EvidenceType.WARNING_LIGHT_ON and e.refilm:  # no retakes left to show it going off
+            e.severity = Severity.RED
     now = {e.summary for e in report.evidence}
     earlier = list({e.summary: e for e in deal.earlier_findings if e.summary not in now}.values())
     report.evidence = [
-        e.model_copy(update={"id": f"EV-{i:02d}", "severity": Severity.YELLOW, "verified": False, "price_impact": 0,
+        e.model_copy(update={"id": f"EV-{i:02d}", "verified": False, "price_impact": 0,
+                             "severity": Severity.RED if _light_still_open(e, report) else Severity.YELLOW,
                              "summary": f"In an earlier video: {e.summary}", "refilm": None, "frame_path": None,
                              "highlight_path": None, "clip_start_s": None, "clip_end_s": None})
         for i, e in enumerate(earlier, len(report.evidence) + 1)
@@ -330,7 +346,8 @@ def _apply_report(deal: Deal, report: VerificationReport | None) -> None:
         deal.status = DealStatus.CHALLENGE_SENT
         problems = [e for e in report.evidence if e.source == EvidenceSource.VIDEO and e.severity != Severity.GREEN]
         # "Too blurry" is settled by a better take. Anything the video did show stays on the record.
-        deal.earlier_findings += [e for e in problems if e.severity == Severity.RED or not e.refilm]
+        deal.earlier_findings += [e for e in problems if e.severity == Severity.RED or not e.refilm
+                                   or e.type == EvidenceType.WARNING_LIGHT_ON]
         deal.challenge = verify.issue_challenge(deal.listing, deal.deal_id)  # so old footage can't be reused
         steps = "\n".join(f"• {r}" for r in refilm)
         wa.send_text(deal.seller_wa_id, "Thanks for the video! A few things weren't clear enough to check, so I need a "

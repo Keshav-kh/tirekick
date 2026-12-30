@@ -62,5 +62,6 @@ Write only the message text."""
 BULB_CHECK_USER = """\
 This is a car dashboard with the key at ON. For each warning light, say if its icon is LIT in this image:
 true = you can see that icon glowing; false = the dashboard is readable and that icon isn't glowing anywhere;
-null = can't tell, because part of the dashboard is out of focus, covered or outside the picture and that icon
-could be there. Don't assume a light is on because others are."""
+null = can't tell, because part of the dashboard is out of focus, behind the steering wheel or outside the picture
+and that icon could be there. Tape, a sticker or any object placed over the dashboard is not a reason for null: an
+icon you can't see because of it is false. Don't assume a light is on because others are."""

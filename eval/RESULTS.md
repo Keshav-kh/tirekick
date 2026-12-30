@@ -61,7 +61,9 @@ Both odometers in view were read correctly (32,489 km and 145,152 km).
   first 2 s after key-on.
 - An airbag light normally takes about 6-7 s to go off. It is red only if the video runs at least 8 s past the start.
 - "Dark" and "out of focus or out of the picture" were treated alike. The prompt now separates them, and a dark must-light
-  can be refilmed before it counts against the seller.
+  can be refilmed. It stays red unless a retake shows the light working, so a blurry retake doesn't clear it.
+- Tape over a light counts as dark. With a patch drawn over the check-engine light on 3 stills from the real clips, single
+  reads said "dark" 5 of 6 times and "can't tell" once.
 
 **Check-engine light on the AI clips, re-run with these fixes:** dark light flagged 3/3 (was 1/3), lit light confirmed
 3/3 (was 3/3), no false pass.

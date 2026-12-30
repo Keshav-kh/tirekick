@@ -165,12 +165,12 @@ Implement exactly the table in [SPEC §6.3](SPEC.md#63-checks-performed). Starti
 | `vin_listing_mismatch` (trim) | yellow | 500 (`TRIM_MISMATCH_IMPACT`) | "The VIN decodes to the {trim} trim, not the {listed_trim} listed." |
 | `vin_listing_mismatch` (engine: displacement differs by more than 0.15 L, or cylinder count differs) | yellow | 500 (`ENGINE_MISMATCH_IMPACT`) | "The VIN decodes to a {engine} engine, not the {listed_engine} listed." |
 | `recall_found` | yellow | 100 each (`RECALL_IMPACT`), one item per top-level system, at most 3 items and 300 in total | "There's an NHTSA recall for this model: {component}." |
-| `warning_light_hidden` (check-engine, airbag, ABS; car 1996 or newer) | red | 0 | "The {light} light didn't come on at key-on (bulb check)." The seller can refilm it. |
+| `warning_light_hidden` (check-engine, airbag, ABS; car 1996 or newer) | red | 0 | "The {light} light didn't come on at key-on (bulb check)." The seller can refilm it, and it stays red until a retake shows the light on. |
 | `warning_light_hidden` (other lights, or a pre-1996 car) | yellow | 0 | same |
 | `warning_light_hidden` (no light seen on at key-on at all) | yellow | 0 | "The key-on bulb check (all warning lights on) wasn't clearly shown." |
 | `warning_light_hidden` (a must-light the model can't confirm: "can't tell" or not reported, while others are lit) | yellow | 0 | "We couldn't confirm the {light} light came on at key-on." (also suppresses the green all-lights line) |
 | `warning_light_on` (critical: check-engine, airbag, oil, brake) | red | 0 | "The {light} light stays on after the engine starts." |
-| `warning_light_on` (airbag, video ends under 8 s after the start) | yellow, refilm | 0 | "The airbag light was still on just after the engine started." |
+| `warning_light_on` (airbag, video ends under 8 s after the start) | yellow, refilm; red if no retake shows it off | 0 | "The airbag light was still on just after the engine started." |
 | `warning_light_on` (other) | yellow | 150 (`LIGHT_ON_IMPACT`) | "The {light} light stays on after the engine starts." |
 | `odometer_mismatch` (lower than listed by more than 5%) | red | 0 | "The odometer reads {read}, the listing says {listed}." |
 | `odometer_mismatch` (higher than listed by more than 5%) | yellow | 0.10 × extra miles, capped at 1500 (`EXTRA_MILES_RATE`, `EXTRA_MILES_CAP`) | "The odometer reads {read}, higher than the {listed} listed." |

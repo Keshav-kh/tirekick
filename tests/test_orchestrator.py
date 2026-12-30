@@ -211,6 +211,50 @@ def test_refilm_requests_stop_after_two(monkeypatch):
     assert any("couldn't confirm the check-engine" in e.summary for e in deal.report.evidence)
 
 
+def _takes(monkeypatch, *takes):
+    """Send one honest fake take per dict, with that light changed ({"check_engine": {...}}); returns the deal."""
+    from tirekick import verify
+
+    code, real = _seller_joined(), verify.analyze_proof_take
+    for take in takes:
+        def film(*args, **kw):
+            a = real(*args, **kw)
+            a.duration_s = take.get("duration_s", a.duration_s)
+            for o in a.lights:
+                for field, value in take.get(o.light.value, {}).items():
+                    setattr(o, field, value)
+            return a
+        monkeypatch.setattr(verify, "analyze_proof_take", film)
+        say(SELLER, media="clips/honest_accord_01.mp4")
+    return store.get_deal(code)
+
+
+def test_a_blurry_retake_does_not_clear_a_dark_light(monkeypatch):
+    dark, blurry = {"check_engine": {"lit_at_key_on": False}}, {"check_engine": {"lit_at_key_on": None}}
+    deal = _takes(monkeypatch, dark, blurry, blurry)
+    assert deal.status == DealStatus.REJECTED and deal.report.verdict.value == "red"
+
+
+def test_a_retake_that_shows_the_light_working_clears_it(monkeypatch):
+    deal = _takes(monkeypatch, {"check_engine": {"lit_at_key_on": False}}, {})
+    assert deal.status == DealStatus.NEGOTIATING
+    assert any(e.summary.startswith("In an earlier video: The check-engine") for e in deal.report.evidence)
+
+
+def test_an_airbag_light_cannot_be_hidden_by_ending_every_video_early(monkeypatch):
+    short = {"duration_s": 28, "airbag": {"on_after_start": True}}      # the engine starts at 24 s
+    assert _takes(monkeypatch, short, short, short).status == DealStatus.REJECTED
+
+
+def test_an_airbag_light_needs_a_retake_that_shows_it_off(monkeypatch):
+    short, unseen = {"duration_s": 28, "airbag": {"on_after_start": True}}, {"airbag": {"on_after_start": None}}
+    assert _takes(monkeypatch, short, unseen).status == DealStatus.REJECTED
+
+
+def test_an_airbag_light_that_goes_off_in_the_retake_is_fine(monkeypatch):
+    assert _takes(monkeypatch, {"duration_s": 28, "airbag": {"on_after_start": True}}, {}).status == DealStatus.NEGOTIATING
+
+
 def test_expired_code_gets_a_new_challenge_instead_of_a_verification():
     from datetime import timedelta
 
