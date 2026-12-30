@@ -219,7 +219,8 @@ def _takes(monkeypatch, *takes):
     for take in takes:
         def film(*args, **kw):
             a = real(*args, **kw)
-            a.duration_s = take.get("duration_s", a.duration_s)
+            for field in ("duration_s", "windshield_vin_read", "door_vin_read"):
+                setattr(a, field, take.get(field, getattr(a, field)))
             for o in a.lights:
                 for field, value in take.get(o.light.value, {}).items():
                     setattr(o, field, value)
@@ -249,6 +250,25 @@ def test_an_airbag_light_cannot_be_hidden_by_ending_every_video_early(monkeypatc
 def test_an_airbag_light_needs_a_retake_that_shows_it_off(monkeypatch):
     short, unseen = {"duration_s": 28, "airbag": {"on_after_start": True}}, {"airbag": {"on_after_start": None}}
     assert _takes(monkeypatch, short, unseen).status == DealStatus.REJECTED
+
+
+def test_an_airbag_light_that_never_came_on_does_not_count_as_off(monkeypatch):
+    short, unlit = {"duration_s": 28, "airbag": {"on_after_start": True}}, {"airbag": {"lit_at_key_on": None}}
+    assert _takes(monkeypatch, short, unlit, unlit).status == DealStatus.REJECTED
+
+
+def test_an_unreadable_retake_does_not_clear_a_bad_vin(monkeypatch):
+    bad, unread = {"windshield_vin_read": "1HGCM82643A004352"}, {"windshield_vin_read": None}
+    assert _takes(monkeypatch, bad, unread, unread).status == DealStatus.REJECTED
+
+
+def test_a_retake_must_show_the_door_vin_that_did_not_match(monkeypatch):
+    # one misread door VIN (bad check digit), then a retake that skips the door
+    assert _takes(monkeypatch, {"door_vin_read": "1HGCM82643A004352"}, {"door_vin_read": None}).status == DealStatus.REJECTED
+
+
+def test_a_retake_with_a_readable_matching_vin_clears_a_misread(monkeypatch):
+    assert _takes(monkeypatch, {"windshield_vin_read": "1HGCM82643A004352"}, {}).status == DealStatus.NEGOTIATING
 
 
 def test_an_airbag_light_that_goes_off_in_the_retake_is_fine(monkeypatch):
