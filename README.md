@@ -173,3 +173,7 @@ The tests need no network and no keys. The ones that touch a video need ffmpeg a
 - Everything video-related was tested on AI-generated clips and AI-played sellers, not real cars or real
   people. Measuring false alarms on real, honest sellers is the first thing we'd do next.
 - It never moves money and never shares an address.
+
+## License
+
+[MIT](LICENSE)
